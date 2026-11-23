@@ -43,10 +43,16 @@
           <p>{{ lesson.start_label }} · {{ lesson.planned_minutes }} minutes planned</p>
           {% if pair.active %}<a class="btn-signin" href="{{ lesson.zoom_url }}" target="_blank" rel="noopener noreferrer">Open Zoom meeting</a>{% endif %}
           {% include "lesson_management.html" %}
+          {% include "mentor_lesson_notes.html" %}
         </article>
       {% else %}<p>No upcoming lessons. {{ 'Add a lesson above to get started.' if pair.can_manage else 'The mentor will add lessons here.' }}</p>{% endfor %}
       {% if cancelled %}<details class="lesson-tools"><summary>Cancelled lessons ({{ cancelled | length }})</summary>
-        {% for lesson in cancelled %}<p>{{ lesson.title }} · {{ lesson.start_label }}</p>{% endfor %}
+        {% for lesson in cancelled %}
+        <article class="workspace-panel lesson-card" id="lesson-{{ lesson.id }}">
+          <p>{{ lesson.title }} · {{ lesson.start_label }}</p>
+          {% include "mentor_lesson_notes.html" %}
+        </article>
+        {% endfor %}
       </details>{% endif %}
     </section>
 
@@ -79,6 +85,7 @@
           {% include "lesson_management.html" %}
           {% endif %}
           {% include "missing_recording_form.html" %}
+          {% include "mentor_lesson_notes.html" %}
         </article>
       {% else %}<p>No finished lessons yet.</p>{% endfor %}
     </section>

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block content %}
+<main>
+  <section class="home-hero wrap">
+    <div class="hero-copy">
+      <h1>Personalised mentoring for refugee <span class="hero-emphasis">students.</span></h1>
+      <p class="hero-description">KynnectED is a volunteer-based initiative connecting refugee students in Malaysia with student mentors around the world for free, one-to-one academic support.</p>
+      <div class="button-row">
+        <a class="button" href="{{ url_for('volunteer') }}#mentor">Become a Mentor</a>
+        <a class="button button-outline" href="{{ url_for('students_centres') }}#centres">Partner With Us</a>
+      </div>
+    </div>
+    <div class="hero-visual">
+      <div class="photo-frame"><img src="{{ url_for('static', filename='img/classroom-banner.jpg') }}" alt="Students raising their hands together in a classroom" width="900" height="1000" fetchpriority="high"></div>
+    </div>
+  </section>
+
+  <section class="section wrap">
+    <div class="section-intro"><div><h2>The challenge</h2></div></div>
+    <div class="challenge-grid">
+      {% for title, copy in [('Disrupted education', 'Interrupted schooling can leave gaps in a student’s learning.'), ('Language barriers', 'Learning in a new language can make lessons harder to follow.'), ('Limited individual support', 'Busy classrooms cannot always give each student the attention they need.')] %}
+      <article class="challenge-card"><h3>{{ title }}</h3><p>{{ copy }}</p></article>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="solution-section">
+    <div class="wrap solution-layout">
+      <div><h2>Our solution</h2><p>Weekly online mentoring tailored to each student’s learning needs.</p><a class="text-link" href="{{ url_for('about') }}">About KynnectED</a></div>
+      <div class="benefit-list">
+        {% for title, copy in [('Personalised learning', 'Sessions focus on the subjects and topics the student needs help with.'), ('Consistent one-to-one support', 'Students meet regularly with an assigned mentor.'), ('Greater confidence', 'Time to ask questions, practise, and receive feedback.'), ('Flexible & accessible', 'Online sessions scheduled around the student and mentor.')] %}
+        <div class="benefit"><div><h3>{{ title }}</h3><p>{{ copy }}</p></div></div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <section class="section wrap">
+    <div class="section-intro"><div><h2>How KynnectED works</h2></div></div>
+    <ol class="journey">
+      {% for title, copy in [('Sign up', 'Share your subjects and availability.'), ('Get matched', 'A coordinator reviews and arranges your pairing.'), ('Meet weekly', 'Join regular online mentoring sessions.'), ('Grow', 'Review your learning through session history and feedback.')] %}
+      <li><span class="journey-number">{{ loop.index }}</span><h3>{{ title }}</h3><p>{{ copy }}</p></li>
+      {% endfor %}
+    </ol>
+    <div class="subjects-bar"><h3>Available subjects</h3><div class="subject-tags"><span>English</span><span>Mathematics</span><span>Science</span><span>Languages</span><span>Study Skills</span></div></div>
+  </section>
+
+  <section class="centre-banner wrap">
+    <div><h2>For refugee learning centres</h2><p>We work with refugee learning centres to identify students’ needs and coordinate one-to-one mentoring.</p></div>
+    <a class="button" href="{{ url_for('students_centres') }}#centres">Partner With Us</a>
+  </section>
+
+  <section class="section wrap">
+    <div class="section-intro"><div><h2>Join the KynnectED team</h2></div><a class="text-link" href="{{ url_for('volunteer') }}#team">View team opportunities</a></div>
+    {% include "team_routes.html" %}
+  </section>
+  {% include "join_banner.html" %}
+</main>
+{% endblock %}

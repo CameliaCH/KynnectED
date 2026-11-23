@@ -311,6 +311,13 @@ also open rooms from **Pairings** or **Lessons & recordings**.
   messages in their active pairings; other rooms remain read-only. Dates use
   `Asia/Kuala_Lumpur` (UTC+8). Paste an existing HTTPS Zoom meeting link;
   the app does not create Zoom meetings or start recording automatically.
+- Each lesson in a pairing room has **Private mentor notes** for its assigned
+  mentor. Mentors can save, update, or clear up to 5,000 characters before or
+  after a lesson, including recorded, reviewed, and cancelled lessons. Dashboard
+  session cards link directly to the notes. Mentees, other mentors, and
+  coordinators who are not the assigned mentor cannot view or edit them.
+  Notes remain stored if a pairing is unlinked, but access requires an active
+  pairing. The notes table is created automatically for existing databases.
 - Record the session in Zoom, then upload MP4/MOV (H.264) or WebM (VP8/VP9/AV1)
   to that lesson. Each use of **Choose Files** adds videos to the selection list;
   duplicate selections are skipped. Remove unwanted selections before uploading.

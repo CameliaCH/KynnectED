@@ -1,0 +1,12 @@
+{% if pair.active and current_user.id == lesson.mentor_id %}
+<form class="account-form lesson-form lesson-tools" id="mentor-notes-{{ lesson.id }}"
+      action="{{ url_for('learning.save_mentor_notes', lesson_id=lesson.id) }}" method="post">
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+  <label for="mentor-note-{{ lesson.id }}">Private mentor notes</label>
+  <p class="availability-help" id="mentor-note-help-{{ lesson.id }}">Only you can view these notes. Use them for lesson preparation, progress, or follow-up. Up to 5,000 characters; clear the text and save to remove it.</p>
+  <textarea id="mentor-note-{{ lesson.id }}" name="note" rows="4" maxlength="5000"
+            aria-describedby="mentor-note-help-{{ lesson.id }}"
+            placeholder="What did you cover? What should you revisit next lesson?">{{ mentor_notes.get(lesson.id, '') }}</textarea>
+  <button type="submit" class="btn-signin">Save private notes</button>
+</form>
+{% endif %}

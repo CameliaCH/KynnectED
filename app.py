@@ -8,6 +8,7 @@ try:
 except ImportError:
     from backports.zoneinfo import ZoneInfo
 import click
+from jinja2 import ChoiceLoader, FileSystemLoader
 from account_store import read_accounts, edit_accounts, session_secret, mentor_is_approved, valid_contact_email, normalize_contact_number
 from account_store import account_email, account_whatsapp, next_account_id
 from learning import learning, activity_for_user, room_summary, recording_report_summaries, MISSING_RECORDING_REASONS
@@ -23,6 +24,15 @@ load_dotenv(Path(__file__).with_name('.env'), override=False)
 ph = argon2.PasswordHasher()
 
 app = Flask(__name__)
+
+# Site design. "clean" (default) is the current design. "classic" restores the previous one,
+# whose base/index/dashboard templates are kept in design_backup/classic/templates.
+SITE_DESIGN = os.environ.get("KYNNECTED_DESIGN", "clean").strip().lower()
+if SITE_DESIGN == "classic":
+    app.jinja_loader = ChoiceLoader([
+        FileSystemLoader(str(Path(__file__).with_name("design_backup") / "classic" / "templates")),
+        app.jinja_loader,
+    ])
 
 MENTOR_CONDUCT_VERSION = "1.0"
 LEARNER_GUIDELINES_VERSION = "1.1"
@@ -75,6 +85,10 @@ def needs_centre(user):
     return user and user.get('role') == 'mentee' and not (user.get('centre') or '').strip()
 
 
+# Marketing pages for visitors. Signed-in users are sent to their dashboard instead.
+PUBLIC_ONLY_ENDPOINTS = {'home', 'about', 'students_centres', 'volunteer', 'signup'}
+
+
 @app.before_request
 def load_current_user():
     g.current_user = None
@@ -108,6 +122,8 @@ def load_current_user():
             and request.endpoint not in {'complete_centre', 'complete_email', 'logout', 'static'}
             and request.blueprint != 'password_reset'):
         return redirect(url_for('complete_centre'))
+    if g.current_user and request.method == 'GET' and request.endpoint in PUBLIC_ONLY_ENDPOINTS:
+        return redirect(url_for('dashboard'))
 
 
 @app.context_processor

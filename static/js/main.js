@@ -1,5 +1,12 @@
 // Presentation controls only; account, pairing, and session workflows stay unchanged.
 document.documentElement.classList.add('js');
+// Show the header's hairline only once the page has scrolled.
+const siteHeader = document.querySelector('.site-header');
+if (siteHeader) {
+  const markScrolled = () => siteHeader.classList.toggle('scrolled', window.scrollY > 4);
+  markScrolled();
+  window.addEventListener('scroll', markScrolled, { passive: true });
+}
 const menuToggle = document.querySelector('.menu-toggle');
 const mainNav = document.getElementById('main-nav');
 if (menuToggle && mainNav) {

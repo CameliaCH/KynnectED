@@ -111,6 +111,103 @@ class LearningTests(unittest.TestCase):
         self.assertEqual(self.client.post(f'/lessons/{lesson["id"]}/edit', data=self.form(title="Updated algebra")).status_code, 302)
         self.assertEqual(self.lesson(lesson["id"])["title"], "Updated algebra")
 
+    def test_private_mentor_notes_persist_escape_update_and_clear(self):
+        lesson = self.create()
+        other = self.create(past=True)
+        path = f'/lessons/{lesson["id"]}/notes'
+        note = '</textarea><script>Private lesson reflection</script>\nNext steps'
+        response = self.client.post(path, data={'_csrf_token': 'test-csrf', 'note': note}, follow_redirects=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers['Cache-Control'], 'no-store')
+        html = response.get_data(as_text=True)
+        self.assertIn('&lt;/textarea&gt;&lt;script&gt;Private lesson reflection&lt;/script&gt;\nNext steps', html)
+        self.assertNotIn(note, html)
+        self.assertIn('Only you can view these notes.', html)
+        for text in ('Updated progress', 'x' * 5000, ''):
+            response = self.client.post(path, data={'_csrf_token': 'test-csrf', 'note': text})
+            self.assertEqual(response.status_code, 302)
+            self.assertTrue(response.location.endswith('#mentor-notes-' + lesson['id']))
+            with app.app_context():
+                rows = get_db().execute('SELECT * FROM mentor_lesson_notes').fetchall()
+                self.assertEqual(len(rows), 1 if text else 0)
+                if text:
+                    self.assertEqual((rows[0]['lesson_id'], rows[0]['note']), (lesson['id'], text))
+        self.assertEqual(self.lesson(lesson['id']), lesson)
+        self.assertEqual(self.lesson(other['id']), other)
+
+    def test_private_mentor_notes_are_not_shared_or_writable_by_other_users(self):
+        lesson = self.create()
+        path = f'/lessons/{lesson["id"]}/notes'
+        data = {'_csrf_token': 'test-csrf', 'note': 'Confidential lesson reflection'}
+        self.assertEqual(self.client.post(path, data=data).status_code, 302)
+        for user in (2, 3, 4, 99):
+            self.auth(user)
+            self.assertEqual(self.client.post(path, data={**data, 'note': 'Overwritten', 'mentor_id': 1}).status_code, 403)
+            for view in ('/pairings/1/3', '/dashboard', '/coordinator/lessons',
+                         '/coordinator/pairings/1/3', '/export/mentors.csv', '/export/mentees.csv'):
+                html = self.client.get(view).get_data(as_text=True)
+                self.assertNotIn(data['note'], html)
+                self.assertNotIn('Save private notes', html)
+        with patch.dict(app.config, MENTEES_MANAGE_LESSONS=True):
+            self.auth(3)
+            self.assertEqual(self.client.post(path, data=data).status_code, 403)
+            self.assertNotIn('Private mentor notes', self.client.get('/pairings/1/3').get_data(as_text=True))
+        self.auth(None)
+        self.assertEqual(self.client.post(path, data=data).location, '/login')
+        self.auth(1)
+        self.assertIn(data['note'], self.client.get('/pairings/1/3').get_data(as_text=True))
+        with app.app_context():
+            self.assertNotIn('note', activity_for_user(1)['upcoming'][0])
+
+    def test_private_mentor_notes_validate_length_csrf_and_lesson(self):
+        lesson = self.create()
+        path = f'/lessons/{lesson["id"]}/notes'
+        data = {'_csrf_token': 'test-csrf', 'note': 'Saved notes'}
+        self.assertEqual(self.client.post(path, data=data).status_code, 302)
+        for changes in ({'note': 'x' * 5001}, {'_csrf_token': ''}, {'_csrf_token': 'wrong'}):
+            self.assertEqual(self.client.post(path, data={**data, **changes}).status_code, 400)
+        self.assertEqual(self.client.post('/lessons/missing/notes', data=data).status_code, 404)
+        with app.app_context():
+            self.assertEqual(get_db().execute('SELECT note FROM mentor_lesson_notes').fetchone()['note'], data['note'])
+
+    def test_private_mentor_notes_work_for_finished_reviewed_and_cancelled_lessons(self):
+        past = self.create(past=True)
+        future = self.create()
+        for lesson in (past, future):
+            path = f'/lessons/{lesson["id"]}/notes'
+            data = {'_csrf_token': 'test-csrf', 'note': 'Initial notes'}
+            self.assertEqual(self.client.post(path, data=data).status_code, 302)
+            if lesson == past:
+                self.seed_legacy_recording(lesson['id'])
+                with app.app_context(), get_db() as db:
+                    db.execute('UPDATE lessons SET reviewed_at = 1, reviewed_by = 99 WHERE id = ?', (lesson['id'],))
+            else:
+                self.assertEqual(self.client.post(f'/lessons/{lesson["id"]}/cancel', data=data).status_code, 302)
+            before = self.lesson(lesson['id'])
+            self.assertEqual(self.client.post(path, data={**data, 'note': 'Follow-up notes'}).status_code, 302)
+            self.assertEqual(self.lesson(lesson['id']), before)
+            html = self.client.get('/pairings/1/3').get_data(as_text=True)
+            self.assertIn(f'action="{path}"', html)
+            self.assertIn('Follow-up notes', html)
+
+    def test_private_mentor_notes_respect_unlinking_and_existing_databases(self):
+        lesson = self.create()
+        with app.app_context(), get_db() as db:
+            db.execute('DROP TABLE mentor_lesson_notes')
+        path = f'/lessons/{lesson["id"]}/notes'
+        data = {'_csrf_token': 'test-csrf', 'note': 'Preserved private notes'}
+        self.assertEqual(self.client.post(path, data=data).status_code, 302)
+        self.assertEqual(self.lesson(lesson['id']), lesson)
+        with edit_accounts(app.config['USERS_FILE']) as users:
+            users[0]['partners'].remove(3)
+            users[2]['partners'].remove(1)
+        self.assertEqual(self.client.get('/pairings/1/3').status_code, 403)
+        self.assertEqual(self.client.post(path, data=data).status_code, 403)
+        self.auth(99)
+        self.assertNotIn(data['note'], self.client.get('/pairings/1/3').get_data(as_text=True))
+        with app.app_context():
+            self.assertEqual(get_db().execute('SELECT note FROM mentor_lesson_notes').fetchone()['note'], data['note'])
+
     def test_conflicts_across_many_to_many_pairings_and_adjacent_slots(self):
         lesson = self.create()
         data = self.form(scheduled_at=datetime.fromtimestamp(lesson["scheduled_at"], ZoneInfo("Asia/Kuala_Lumpur")).strftime("%Y-%m-%dT%H:%M"))

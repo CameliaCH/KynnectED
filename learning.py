@@ -76,6 +76,11 @@ CREATE TABLE IF NOT EXISTS lessons (
     review_note TEXT
 );
 CREATE INDEX IF NOT EXISTS lessons_pair ON lessons(mentor_id, mentee_id, scheduled_at);
+CREATE TABLE IF NOT EXISTS mentor_lesson_notes (
+    lesson_id TEXT PRIMARY KEY REFERENCES lessons(id),
+    note TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS missing_recording_reports (
     lesson_id TEXT PRIMARY KEY REFERENCES lessons(id),
     mentor_id INTEGER NOT NULL,
@@ -402,6 +407,13 @@ def room(mentor_id, mentee_id, moderation=False):
     now = time.time()
     lessons = [present_lesson(row, users, now=now) for row in get_db().execute(
         LESSON_SELECT + " WHERE lessons.mentor_id = ? AND lessons.mentee_id = ? ORDER BY lessons.scheduled_at DESC", (mentor_id, mentee_id))]
+    # Keep private notes out of shared lesson data, including coordinator views.
+    mentor_notes = {}
+    if pair['active'] and g.current_user['id'] == mentor_id:
+        mentor_notes = {row['lesson_id']: row['note'] for row in get_db().execute(
+            """SELECT notes.lesson_id, notes.note FROM mentor_lesson_notes AS notes
+               JOIN lessons ON lessons.id = notes.lesson_id
+               WHERE lessons.mentor_id = ? AND lessons.mentee_id = ?""", (mentor_id, mentee_id))}
     recordings = [lesson for lesson in lessons if lesson["recorded_at"]]
     finished = [lesson for lesson in lessons if lesson["finished"]]
     pending = sorted([lesson for lesson in lessons if not lesson["finished"] and not lesson["cancelled_at"]],
@@ -409,6 +421,7 @@ def room(mentor_id, mentee_id, moderation=False):
     cancelled = [lesson for lesson in lessons if lesson["cancelled_at"]]
     return render_template("room.html", pair=pair, moderation=moderation, summary=room_summary(mentor_id, mentee_id),
                            recordings=recordings, pending=pending, finished=finished, cancelled=cancelled,
+                           mentor_notes=mentor_notes,
                            missing_recording_reasons=MISSING_RECORDING_REASONS,
                            messages=message_rows(mentor_id, mentee_id), timezone=current_app.config["LESSON_TIMEZONE"],
                            max_upload_mb=current_app.config['MAX_RECORDING_BYTES'] // (1024 * 1024),
@@ -502,6 +515,26 @@ def edit_lesson(lesson_id):
                    (*values, lesson_id))
     flash("Lesson updated for both participants.", "success")
     return redirect(url_for("learning.room", mentor_id=lesson["mentor_id"], mentee_id=lesson["mentee_id"], _anchor="lessons"))
+
+
+@learning.post('/lessons/<lesson_id>/notes')
+def save_mentor_notes(lesson_id):
+    lesson, _ = lesson_access(lesson_id, manage=True)
+    # Mentees may manage schedules in some deployments, but never mentor notes.
+    if g.current_user['id'] != lesson['mentor_id']:
+        abort(403, description="Only this lesson's mentor can manage private notes.")
+    note = request.form.get('note', '').strip()
+    if len(note) > 5000:
+        abort(400, description='Keep private mentor notes within 5,000 characters.')
+    with get_db() as db:
+        if note:
+            db.execute('INSERT OR REPLACE INTO mentor_lesson_notes(lesson_id, note, updated_at) VALUES (?, ?, ?)',
+                       (lesson_id, note, int(time.time())))
+        else:
+            db.execute('DELETE FROM mentor_lesson_notes WHERE lesson_id = ?', (lesson_id,))
+    flash('Private mentor notes saved.' if note else 'Private mentor notes cleared.', 'success')
+    return redirect(url_for('learning.room', mentor_id=lesson['mentor_id'], mentee_id=lesson['mentee_id'],
+                            _anchor='mentor-notes-' + lesson_id))
 
 
 @learning.post('/lessons/<lesson_id>/cancel')
