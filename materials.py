@@ -1,6 +1,7 @@
 """Member resource submissions with coordinator approval before publication."""
 from pathlib import Path
 import time
+from urllib.parse import urlsplit
 from uuid import uuid4
 import zipfile
 import zlib
@@ -75,6 +76,17 @@ def validate_slides(path, extension):
     abort(400, description='Choose a valid PDF or PowerPoint (.pptx) file.')
 
 
+def valid_link(value):
+    """A public https web address, such as a Google Form, Doc or quiz."""
+    try:
+        parsed = urlsplit(value)
+        return bool(parsed.scheme == 'https' and parsed.hostname and '.' in parsed.hostname
+                    and not parsed.username and not parsed.password and parsed.port in {None, 443}
+                    and len(value) <= 2000 and not any(c.isspace() for c in value))
+    except ValueError:
+        return False
+
+
 @materials.route('/learning-resources/submit', methods=['GET', 'POST'])
 def submit():
     folders = submission_folders(g.current_user)
@@ -94,7 +106,23 @@ def submit():
     if folder not in folders:
         abort(403, description='Only admins can upload materials to For mentors. Choose a For students folder.')
     upload = request.files.get('material')
-    if not upload or not upload.filename:
+    has_file = bool(upload and upload.filename)
+    link = request.form.get('link_url', '').strip()
+    if request.form.get('kind') == 'link':
+        if has_file:
+            abort(400, description='Share either a file or a link, not both.')
+        if not valid_link(link):
+            abort(400, description='Paste a full web link starting with https://, such as a Google Form link.')
+        with get_db() as db:
+            db.execute('''INSERT INTO resource_materials
+                (id, folder, title, filename, original_filename, mimetype, size_bytes, uploaded_by, uploaded_at, link_url)
+                VALUES (?, ?, ?, '', '', 'text/uri-list', 0, ?, ?, ?)''',
+                (uuid4().hex, folder, title, g.current_user['id'], int(time.time()), link))
+        flash('Link submitted. It will appear in the resource folder after coordinator approval.', 'success')
+        return redirect(url_for('materials.submit'))
+    if link:
+        abort(400, description='Share either a file or a link, not both.')
+    if not has_file:
         abort(400, description='Choose slide material to upload.')
     original = secure_filename(upload.filename)
     extension = Path(original).suffix.lower()
@@ -132,7 +160,7 @@ def submit():
 @materials.get('/materials/<material_id>/download')
 def download(material_id):
     row = get_db().execute('SELECT * FROM resource_materials WHERE id = ?', (material_id,)).fetchone()
-    if row is None:
+    if row is None or row['link_url']:
         abort(404)
     if row['status'] != 'approved' and row['uploaded_by'] != g.current_user['id'] and not g.current_user.get('is_coordinator'):
         abort(403, description='This material is awaiting approval and is only available to its author and coordinators.')

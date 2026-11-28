@@ -499,3 +499,28 @@ dialog h2 { font-size: 2rem; }
 .safeguarding-action { margin-top: 1.5rem; border-top: 1px solid #FBE5CE; padding-top: 1rem; }
 .recording-review-list .workspace-panel { margin-bottom: 1rem; }
 .recording-upload [hidden], .recording-watch-page [hidden] { display: none !important; }
+
+/* Coordinator group pairings (shared by both designs) */
+.group-pairings { display: grid; gap: 14px; }
+.group-form { display: grid; gap: 8px; max-width: 560px; }
+.member-picker { display: grid; gap: 6px; max-height: 260px; overflow-y: auto; margin: 6px 0 10px; padding: 12px 14px; border: 1px solid rgba(70, 56, 40, .18); border-radius: 12px; }
+.member-picker legend { padding: 0 6px; font-weight: 700; }
+.member-picker label { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.member-picker input { width: auto; margin: 0; }
+.group-card .section-heading { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.group-card h3 { margin: 4px 0; }
+.group-members { display: grid; gap: 6px; margin: 12px 0; padding: 0; list-style: none; }
+.group-members li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 10px; background: rgba(251, 229, 206, .45); }
+.group-members .participant-username, .member-picker .participant-username, .group-card .participant-username { display: inline; margin-left: 4px; opacity: .7; }
+.group-members form, .group-card .button-row form { margin: 0; }
+.group-add { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.group-add select { width: auto; min-width: 200px; max-width: 100%; }
+
+/* Resource submissions: file or link (shared by both designs) */
+.material-kind { display: grid; gap: 6px; margin: 6px 0 4px; padding: 12px 14px; border: 1px solid rgba(70, 56, 40, .18); border-radius: 12px; }
+.material-kind legend { padding: 0 6px; font-weight: 700; }
+.material-kind label { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.material-kind input { width: auto; margin: 0; }
+.material-file-fields, .material-link-fields { display: grid; gap: 8px; }
+.material-submission-form:has(#kind-file:checked) .material-link-fields,
+.material-submission-form:has(#kind-link:checked) .material-file-fields { display: none; }

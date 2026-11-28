@@ -12,7 +12,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.utils import secure_filename
 
 from account_store import mentor_is_approved
-from learning import get_db, lesson_access, local_datetime, present_lesson, room_access, users_by_id, public_review, selected_reviewer
+from learning import get_db, lesson_access, local_datetime, present_lesson, room_access, room_partner, users_by_id, public_review, selected_reviewer
 from learning import activity_for_user, room_summary, format_learning_hours, recording_duration_label, recordings_locked
 
 recordings = Blueprint('recordings', __name__)
@@ -147,7 +147,7 @@ def coordinator_rows():
     return [{**present_recording(row, users=users), 'title': row['title'],
              'session_label': local_datetime(row['scheduled_at']).strftime('%d %b %Y · %H:%M'),
              'mentor': users.get(row['mentor_id'], {'name': ['Former mentor']}),
-             'mentee': users.get(row['mentee_id'], {'name': ['Former mentee']}),
+             'mentee': room_partner(row['mentee_id'], users) or {'name': ['Former mentee']},
              'safeguarding_flag': row['safeguarding_flag'], 'active': row['active'],
              'can_review': not row['active'] or recordings_locked(row),
              'review_note': row['review_note'], 'safeguarding_note': row['safeguarding_note']} for row in rows]

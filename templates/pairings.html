@@ -4,13 +4,13 @@
 {% block content %}
   <main class="page-hero">
     <h1>Manage pairings</h1>
-    <p class="tagline">Review each person's subjects, preferences, and availability, then choose who to connect. Both mentors and mentees can have multiple pairings.</p>
+    <p class="tagline">Review each person's subjects, preferences, and availability, then choose who to connect. Both mentors and mentees can have multiple pairings, and a mentor can lead a group of several mentees in one shared room.</p>
   </main>
   <section class="page-body workspace-body export-body">
     {% include "coordinator_nav.html" %}
     <section class="workspace-panel">
       <h2>Link a mentor and mentee</h2>
-      <p>Review both profiles before saving. Either person can have more than one pairing.</p>
+      <p>Review both profiles before saving. Either person can have more than one pairing: link the same mentor again to give them another mentee. Each pairing keeps its own lessons, recordings and chat.</p>
       <form class="account-form pairing-form" action="{{ url_for('save_pairing') }}" method="post">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="link">
@@ -19,7 +19,7 @@
             <label for="mentor-id">Mentor</label>
             <select id="mentor-id" name="mentor_id" required>
               <option value="">Choose a mentor</option>
-              {% for mentor in mentors %}<option value="{{ mentor.id }}">{{ mentor.name | join(' ') }} (@{{ mentor.username }})</option>{% endfor %}
+              {% for mentor in mentors %}{% set mentee_count = pairs | selectattr('mentor.id', 'equalto', mentor.id) | list | length %}<option value="{{ mentor.id }}">{{ mentor.name | join(' ') }} (@{{ mentor.username }}){% if mentee_count %} · {{ mentee_count }} mentee{{ 's' if mentee_count != 1 }}{% endif %}</option>{% endfor %}
             </select>
             <div id="mentor-profile" class="participant-profile" aria-live="polite"><p>Select a mentor to see their profile.</p></div>
           </div>
@@ -66,6 +66,83 @@
       {% else %}
         <p>No pairings yet. Choose a mentor and mentee above to create your first connection.</p>
       {% endif %}
+    </section>
+    <section class="pairings-list group-pairings" id="groups" aria-labelledby="groups-heading">
+      <h2 id="groups-heading">Group pairings <span class="export-count">({{ groups | rejectattr('archived') | list | length }})</span></h2>
+      <p>A group links one mentor with several mentees in one shared room. Everyone in the group sees the same lessons, Zoom links and recordings, and can use the group chat.</p>
+      <details class="workspace-panel lesson-add" {% if not groups %}open{% endif %}>
+        <summary>Create a group</summary>
+        <form class="account-form group-form" action="{{ url_for('learning.create_group') }}" method="post">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <label for="group-name">Group name</label>
+          <input id="group-name" name="name" required maxlength="80" placeholder="e.g. Year 9 Maths group">
+          <label for="group-mentor">Mentor</label>
+          <select id="group-mentor" name="mentor_id" required>
+            <option value="">Choose a mentor</option>
+            {% for mentor in mentors %}<option value="{{ mentor.id }}">{{ mentor.name | join(' ') }} (@{{ mentor.username }})</option>{% endfor %}
+          </select>
+          <fieldset class="member-picker">
+            <legend>Mentees (choose at least two)</legend>
+            {% for mentee in mentees %}
+            <label><input type="checkbox" name="mentee_ids" value="{{ mentee.id }}"> {{ mentee.name | join(' ') }} <span class="participant-username">@{{ mentee.username }}</span></label>
+            {% else %}<p>No mentees have signed up yet.</p>{% endfor %}
+          </fieldset>
+          <button class="btn-signin" type="submit" {% if not mentors or mentees | length < 2 %}disabled{% endif %}>Create group</button>
+        </form>
+      </details>
+      {% for group in groups %}
+      {% set member_ids = group.members | map(attribute='id') | list %}
+      <article class="workspace-panel group-card" id="group-{{ group.group_id }}">
+        <div class="section-heading">
+          <div>
+            <span class="workspace-label">{{ 'Archived group' if group.archived else 'Group' }} · {{ group.members | length }} student{{ 's' if group.members | length != 1 }}</span>
+            <h3>{{ group.name | first }}</h3>
+            <p>Mentor: {{ group.mentor.name | join(' ') }}{% if group.mentor.username %} <span class="participant-username">@{{ group.mentor.username }}</span>{% endif %}</p>
+          </div>
+          <a class="room-text-link" href="{{ url_for('learning.coordinator_room', mentor_id=group.mentor_id, mentee_id=group.id) }}">Open room</a>
+        </div>
+        {% if group.members %}
+        <ul class="group-members">
+          {% for member in group.members %}
+          <li>
+            <span>{{ member.name | join(' ') }} <span class="participant-username">@{{ member.username }}</span></span>
+            {% if not group.archived %}
+            <form class="account-form" action="{{ url_for('learning.update_group', group_id=group.group_id) }}" method="post">
+              <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="remove_member">
+              <input type="hidden" name="mentee_id" value="{{ member.id }}">
+              <button class="room-link-button" type="submit" aria-label="Remove {{ member.username }} from {{ group.name | first }}">Remove</button>
+            </form>
+            {% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}<p class="availability-help">This group has no students yet.</p>{% endif %}
+        <div class="button-row">
+          {% if not group.archived %}
+          {% set addable = mentees | rejectattr('id', 'in', member_ids) | list %}
+          {% if addable %}
+          <form class="account-form group-add" action="{{ url_for('learning.update_group', group_id=group.group_id) }}" method="post">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="add_members">
+            <label class="sr-only" for="group-add-{{ group.group_id }}">Add a mentee to {{ group.name | first }}</label>
+            <select id="group-add-{{ group.group_id }}" name="mentee_ids" required>
+              <option value="">Add a mentee…</option>
+              {% for mentee in addable %}<option value="{{ mentee.id }}">{{ mentee.name | join(' ') }} (@{{ mentee.username }})</option>{% endfor %}
+            </select>
+            <button class="btn-signin" type="submit">Add</button>
+          </form>
+          {% endif %}
+          {% endif %}
+          <form class="account-form" action="{{ url_for('learning.update_group', group_id=group.group_id) }}" method="post">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="{{ 'restore' if group.archived else 'archive' }}">
+            <button class="button button-outline" type="submit">{{ 'Restore group' if group.archived else 'Archive group' }}</button>
+          </form>
+        </div>
+      </article>
+      {% endfor %}
+      {% if groups %}<p class="availability-help">Removing a student or archiving a group closes the room for them. Lessons, recordings and chat history are kept for coordinators, and past lessons still count towards each student’s hours.</p>{% endif %}
     </section>
     <section class="workspace-panel" aria-labelledby="matching-results-heading">
       <h2 id="matching-results-heading">Matching results</h2>

@@ -15,11 +15,33 @@ except ImportError:
     from backports.zoneinfo import ZoneInfo
 
 from flask import Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, send_file, url_for
+from werkzeug.routing import BaseConverter
 
 from account_store import read_accounts, mentor_is_approved
 from push_notifications import PUSH_SCHEMA, enqueue_message
 
 learning = Blueprint("learning", __name__)
+
+
+# Group rooms reuse the pairing tables: a group's lessons, messages and recordings store
+# -group_id in mentee_id, so scheduling, chat, recordings and reviews work for groups
+# unchanged. Room URLs show that key as "g<id>", e.g. /pairings/2/g7.
+def room_key_url(mentee_id):
+    return f'g{-mentee_id}' if mentee_id < 0 else str(mentee_id)
+
+
+class RoomKeyConverter(BaseConverter):
+    regex = r'g?\d+'
+
+    def to_python(self, value):
+        return -int(value[1:]) if value.startswith('g') else int(value)
+
+    def to_url(self, value):
+        return room_key_url(int(value))
+
+
+# Registered before any route below so the "room" converter exists when rules are added.
+learning.record_once(lambda state: state.app.url_map.converters.setdefault('room', RoomKeyConverter))
 
 
 @learning.app_template_filter('learning_hours')
@@ -167,6 +189,22 @@ CREATE TABLE IF NOT EXISTS recording_uploads (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS recording_uploads_active ON recording_uploads(session_id)
     WHERE status IN ('pending', 'processing');
+CREATE TABLE IF NOT EXISTS learning_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    mentor_id INTEGER NOT NULL,
+    created_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    archived_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS learning_group_members (
+    group_id INTEGER NOT NULL REFERENCES learning_groups(id),
+    mentee_id INTEGER NOT NULL,
+    added_at INTEGER NOT NULL,
+    removed_at INTEGER,
+    PRIMARY KEY (group_id, mentee_id)
+);
+CREATE INDEX IF NOT EXISTS learning_group_members_mentee ON learning_group_members(mentee_id);
 """
 
 LESSON_SELECT = """SELECT lessons.*, reports.reason AS missing_recording_reason,
@@ -198,6 +236,12 @@ def get_db():
                 db.execute('DROP INDEX IF EXISTS recordings_active')
                 if 'append_recording' not in {row['name'] for row in db.execute('PRAGMA table_info(recording_uploads)')}:
                     db.execute('ALTER TABLE recording_uploads ADD COLUMN append_recording INTEGER NOT NULL DEFAULT 0')
+        # Resources can be a web link (e.g. a Google Form quiz) instead of an uploaded file.
+        if 'link_url' not in {row['name'] for row in db.execute('PRAGMA table_info(resource_materials)')}:
+            with db:
+                db.execute('BEGIN IMMEDIATE')
+                if 'link_url' not in {row['name'] for row in db.execute('PRAGMA table_info(resource_materials)')}:
+                    db.execute("ALTER TABLE resource_materials ADD COLUMN link_url TEXT NOT NULL DEFAULT ''")
         # Upgrade existing databases without changing saved reviews or lesson records.
         review_columns = {'review_submitted_by': 'INTEGER', 'reviewer_name': 'TEXT'}
         tables = ('lessons', 'recordings')
@@ -247,14 +291,73 @@ def active_pair(mentor, mentee):
                 and str(mentor["id"]) in {str(id) for id in mentee.get("partners", [])})
 
 
+def groups_by_id(users=None):
+    """Every group with its current members, cached for the request."""
+    if 'learning_groups' not in g:
+        users = users_by_id() if users is None else users
+        db = get_db()
+        members = {}
+        for row in db.execute('SELECT group_id, mentee_id FROM learning_group_members '
+                              'WHERE removed_at IS NULL ORDER BY added_at, mentee_id'):
+            user = users.get(row['mentee_id'])
+            if user and user.get('role') == 'mentee':
+                members.setdefault(row['group_id'], []).append(user)
+        g.learning_groups = {}
+        for row in db.execute('SELECT * FROM learning_groups ORDER BY name COLLATE NOCASE, id'):
+            people = members.get(row['id'], [])
+            g.learning_groups[row['id']] = {
+                'id': -row['id'], 'group_id': row['id'], 'role': 'group', 'is_group': True,
+                'name': [row['name']], 'username': '', 'mentor_id': row['mentor_id'],
+                'mentor': users.get(row['mentor_id'], {'name': ['Former mentor'], 'username': ''}),
+                'members': people, 'archived': row['archived_at'] is not None,
+                'subjects': sorted({subject for person in people for subject in person.get('subjects', [])}),
+            }
+    return g.learning_groups
+
+
+def forget_groups():
+    g.pop('learning_groups', None)
+
+
+def room_partner(mentee_id, users):
+    """The mentee of a 1:1 pairing, or the group profile for a group room."""
+    return groups_by_id(users).get(-mentee_id) if mentee_id < 0 else users.get(mentee_id)
+
+
+def room_participants(mentor_id, mentee_id, users):
+    if mentee_id >= 0:
+        return {mentor_id, mentee_id}
+    group = groups_by_id(users).get(-mentee_id)
+    return {mentor_id} | {member['id'] for member in group['members']} if group else {mentor_id}
+
+
+def room_is_active(mentor_id, mentee_id, users):
+    mentor = users.get(mentor_id)
+    if mentee_id >= 0:
+        return active_pair(mentor, users.get(mentee_id))
+    group = groups_by_id(users).get(-mentee_id)
+    return bool(group and not group['archived'] and group['mentor_id'] == mentor_id
+                and mentor and mentor.get('role') == 'mentor' and mentor_is_approved(mentor))
+
+
+def user_groups(user_id, users=None):
+    """Active groups this person mentors or currently belongs to."""
+    users = users_by_id() if users is None else users
+    return [group for group in groups_by_id(users).values()
+            if room_is_active(group['mentor_id'], group['id'], users)
+            and user_id in room_participants(group['mentor_id'], group['id'], users)]
+
+
 def room_access(mentor_id, mentee_id, manage=False, chat=False):
     users = users_by_id()
-    mentor, mentee = users.get(mentor_id), users.get(mentee_id)
-    if not mentor or not mentee or mentor.get("role") != "mentor" or mentee.get("role") != "mentee":
+    mentor, mentee = users.get(mentor_id), room_partner(mentee_id, users)
+    if (not mentor or not mentee or mentor.get("role") != "mentor"
+            or mentee.get("role") not in {"mentee", "group"}
+            or (mentee.get("is_group") and mentee["mentor_id"] != mentor_id)):
         abort(404)
     coordinator = g.current_user.get("is_coordinator") is True
-    participant = g.current_user["id"] in {mentor_id, mentee_id}
-    active = active_pair(mentor, mentee)
+    participant = g.current_user["id"] in room_participants(mentor_id, mentee_id, users)
+    active = room_is_active(mentor_id, mentee_id, users)
     if not coordinator and (not active or not participant):
         abort(403, description="This pairing room is only available to its linked participants and coordinators.")
     if (manage or chat) and not active:
@@ -267,7 +370,7 @@ def room_access(mentor_id, mentee_id, manage=False, chat=False):
         abort(403, description="Only the assigned mentor can manage this lesson.")
     if chat and not participant:
         abort(403, description="Coordinators can review this chat. Only the paired participants can send messages.")
-    return {"mentor": mentor, "mentee": mentee, "active": active,
+    return {"mentor": mentor, "mentee": mentee, "active": active, "is_group": mentee_id < 0,
             "can_manage": can_manage, "can_chat": active and participant,
             "read_only": coordinator and not (active and participant)}
 
@@ -319,8 +422,10 @@ def present_lesson(row, users=None, now=None):
     lesson = dict(row)
     users = users or users_by_id()
     lesson["mentor"] = users.get(lesson["mentor_id"], {"name": ["Former mentor"]})
-    lesson["mentee"] = users.get(lesson["mentee_id"], {"name": ["Former mentee"]})
-    lesson["active_pair"] = active_pair(users.get(lesson["mentor_id"]), users.get(lesson["mentee_id"]))
+    lesson["is_group"] = lesson["mentee_id"] < 0
+    lesson["mentee"] = room_partner(lesson["mentee_id"], users) or {
+        "name": ["Former group" if lesson["is_group"] else "Former mentee"], "members": []}
+    lesson["active_pair"] = room_is_active(lesson["mentor_id"], lesson["mentee_id"], users)
     lesson["start_label"] = local_datetime(lesson["scheduled_at"]).strftime("%a, %d %b %Y · %H:%M")
     lesson["datetime_input"] = local_datetime(lesson["scheduled_at"]).strftime("%Y-%m-%dT%H:%M")
     lesson["duration_label"] = recording_duration_label(lesson["recording_seconds"])
@@ -380,11 +485,21 @@ def recording_report_summaries():
 
 def activity_for_user(user_id, users=None):
     users = users or users_by_id()
-    rows = get_db().execute(LESSON_SELECT + " WHERE lessons.mentor_id = ? OR lessons.mentee_id = ? ORDER BY lessons.scheduled_at",
-                            (user_id, user_id)).fetchall()
+    db = get_db()
+    # Group students keep credit for group lessons scheduled before they left the group.
+    clauses, params = ["lessons.mentor_id = ?", "lessons.mentee_id = ?"], [user_id, user_id]
+    for row in db.execute('SELECT group_id, removed_at FROM learning_group_members WHERE mentee_id = ?', (user_id,)):
+        clauses.append("(lessons.mentee_id = ? AND lessons.scheduled_at < ?)")
+        params += [-row['group_id'], row['removed_at'] if row['removed_at'] is not None else 2**62]
+    rows = db.execute(LESSON_SELECT + " WHERE " + " OR ".join(clauses) + " ORDER BY lessons.scheduled_at",
+                      params).fetchall()
     completed = [row for row in rows if row["recorded_at"] and not row["cancelled_at"]]
     now = time.time()
     lessons = [present_lesson(row, users, now=now) for row in rows]
+    for lesson in lessons:
+        # Former group members keep their history but can no longer open the room.
+        if lesson["is_group"] and user_id not in room_participants(lesson["mentor_id"], lesson["mentee_id"], users):
+            lesson["active_pair"] = False
     upcoming = [lesson for lesson in lessons if not lesson["cancelled_at"] and not lesson["finished"]
                 and lesson["active_pair"]]
     finished = [lesson for lesson in reversed(lessons) if lesson["finished"]]
@@ -400,7 +515,7 @@ def room_summary(mentor_id, mentee_id):
             "duration_label": recording_duration_label(row["seconds"])}
 
 
-@learning.get('/pairings/<int:mentor_id>/<int:mentee_id>')
+@learning.get('/pairings/<int:mentor_id>/<room:mentee_id>')
 def room(mentor_id, mentee_id, moderation=False):
     pair = room_access(mentor_id, mentee_id)
     users = users_by_id()
@@ -428,7 +543,7 @@ def room(mentor_id, mentee_id, moderation=False):
                            now_input=local_datetime(time.time()).strftime("%Y-%m-%dT%H:%M"))
 
 
-@learning.get('/coordinator/pairings/<int:mentor_id>/<int:mentee_id>')
+@learning.get('/coordinator/pairings/<int:mentor_id>/<room:mentee_id>')
 def coordinator_room(mentor_id, mentee_id):
     if g.current_user.get('is_coordinator') is not True:
         abort(403, description='This page is available to coordinators only.')
@@ -464,28 +579,30 @@ def parse_lesson_form():
 
 def reject_conflicts(db, mentor_id, mentee_id, start, minutes, exclude_id=""):
     users = users_by_id()
+    people = room_participants(mentor_id, mentee_id, users)
     conflicts = db.execute("""SELECT * FROM lessons WHERE cancelled_at IS NULL AND id != ?
-        AND (mentor_id IN (?, ?) OR mentee_id IN (?, ?))
         AND scheduled_at < ? AND scheduled_at + planned_minutes * 60 > ?
-        ORDER BY scheduled_at, id""",
-        (exclude_id, mentor_id, mentee_id, mentor_id, mentee_id, start + minutes * 60, start))
+        ORDER BY scheduled_at, id""", (exclude_id, start + minutes * 60, start))
     for row in conflicts:
-        if not active_pair(users.get(row['mentor_id']), users.get(row['mentee_id'])):
+        if not room_is_active(row['mentor_id'], row['mentee_id'], users):
             continue
-        participants = {row['mentor_id'], row['mentee_id']}
+        participants = room_participants(row['mentor_id'], row['mentee_id'], users)
+        if not participants & people:
+            continue
+        students = participants & (people - {mentor_id})
         who = 'You' if g.current_user['id'] in participants else (
-            'The mentee' if mentee_id in participants else 'The mentor')
+            ('A student in this group' if mentee_id < 0 else 'The mentee') if students else 'The mentor')
         start_label = local_datetime(row['scheduled_at']).strftime('%d %b %Y, %I:%M %p')
         end_label = local_datetime(row['scheduled_at'] + row['planned_minutes'] * 60).strftime('%d %b %Y, %I:%M %p')
         explanation = (' The scheduled time still counts even though its recording has been uploaded.'
                        if row['recorded_at'] else '')
         abort(409, description=f'{who} already {"have" if who == "You" else "has"} a lesson scheduled '
               f'from {start_label} to {end_label} ({current_app.config["LESSON_TIMEZONE"]}). '
-              f'This check covers both participants across all pairings and uses the planned lesson duration.'
+              f'This check covers everyone in the lesson across all pairings and groups and uses the planned lesson duration.'
               f'{explanation} Choose a time that does not overlap.')
 
 
-@learning.post('/pairings/<int:mentor_id>/<int:mentee_id>/lessons')
+@learning.post('/pairings/<int:mentor_id>/<room:mentee_id>/lessons')
 def create_lesson(mentor_id, mentee_id):
     room_access(mentor_id, mentee_id, manage=True)
     title, start, minutes, zoom_url = parse_lesson_form()
@@ -496,7 +613,7 @@ def create_lesson(mentor_id, mentee_id):
         db.execute("""INSERT INTO lessons(id, mentor_id, mentee_id, title, scheduled_at, planned_minutes,
                    zoom_url, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                    (uuid4().hex, mentor_id, mentee_id, title, start, minutes, zoom_url, g.current_user["id"], int(time.time())))
-    flash("Lesson added. Both participants can see it on their dashboards.", "success")
+    flash("Lesson added. Everyone in this pairing can see it on their dashboard.", "success")
     return redirect(url_for("learning.room", mentor_id=mentor_id, mentee_id=mentee_id, _anchor="lessons"))
 
 
@@ -513,7 +630,7 @@ def edit_lesson(lesson_id):
         reject_conflicts(db, lesson["mentor_id"], lesson["mentee_id"], values[1], values[2], lesson_id)
         db.execute("UPDATE lessons SET title = ?, scheduled_at = ?, planned_minutes = ?, zoom_url = ? WHERE id = ?",
                    (*values, lesson_id))
-    flash("Lesson updated for both participants.", "success")
+    flash("Lesson updated for everyone in this pairing.", "success")
     return redirect(url_for("learning.room", mentor_id=lesson["mentor_id"], mentee_id=lesson["mentee_id"], _anchor="lessons"))
 
 
@@ -547,7 +664,7 @@ def cancel_lesson(lesson_id):
                             (now, lesson_id, now))
         if not result.rowcount:
             abort(409, description="Lessons cannot be cancelled once their scheduled start time has passed, or after recording or cancellation.")
-    flash("Lesson cancelled for both participants.", "success")
+    flash("Lesson cancelled for everyone in this pairing.", "success")
     return redirect(url_for("learning.room", mentor_id=lesson["mentor_id"], mentee_id=lesson["mentee_id"], _anchor="lessons"))
 
 @learning.post('/lessons/<lesson_id>/missing-recording')
@@ -644,7 +761,7 @@ def message_rows(mentor_id, mentee_id, after=None, before=None):
             for row in rows]
 
 
-@learning.route('/pairings/<int:mentor_id>/<int:mentee_id>/messages', methods=['GET', 'POST'])
+@learning.route('/pairings/<int:mentor_id>/<room:mentee_id>/messages', methods=['GET', 'POST'])
 def messages(mentor_id, mentee_id):
     room_access(mentor_id, mentee_id, chat=request.method == "POST")
     if request.method == "POST":
@@ -655,7 +772,8 @@ def messages(mentor_id, mentee_id):
             cursor = db.execute("INSERT INTO messages(mentor_id, mentee_id, sender_id, body, created_at) VALUES (?, ?, ?, ?, ?)",
                                 (mentor_id, mentee_id, g.current_user["id"], body, int(time.time())))
             id = cursor.lastrowid
-            enqueue_message(db, id, mentor_id, mentee_id, g.current_user['id'])
+            recipients = room_participants(mentor_id, mentee_id, users_by_id()) - {g.current_user['id']}
+            enqueue_message(db, id, mentor_id, mentee_id, recipients)
         return jsonify(messages=message_rows(mentor_id, mentee_id, after=id - 1))
     try:
         after = int(request.args["after"]) if "after" in request.args else None
@@ -673,7 +791,7 @@ def messages(mentor_id, mentee_id):
                    deletion_cursor=deletions[-1]['id'] if deletions else deletions_after)
 
 
-@learning.post('/coordinator/pairings/<int:mentor_id>/<int:mentee_id>/messages/<int:message_id>/delete')
+@learning.post('/coordinator/pairings/<int:mentor_id>/<room:mentee_id>/messages/<int:message_id>/delete')
 def delete_message(mentor_id, mentee_id, message_id):
     if g.current_user.get('is_coordinator') is not True:
         abort(403, description='Only coordinators can delete messages.')
@@ -689,6 +807,83 @@ def delete_message(mentor_id, mentee_id, message_id):
         db.execute('DELETE FROM messages WHERE id = ?', (message_id,))
         db.execute('DELETE FROM push_outbox WHERE message_id = ?', (message_id,))
     return jsonify(messages=[], deleted_ids=[message_id])
+
+
+def require_coordinator():
+    if g.current_user.get('is_coordinator') is not True:
+        abort(403, description='This page is available to coordinators only.')
+
+
+def chosen_mentees(users):
+    ids = request.form.getlist('mentee_ids', type=int)
+    if any(users.get(id, {}).get('role') != 'mentee' for id in ids):
+        abort(400, description='Choose existing mentee accounts.')
+    return sorted(set(ids))
+
+
+@learning.post('/coordinator/groups')
+def create_group():
+    require_coordinator()
+    users = users_by_id()
+    name = ' '.join(request.form.get('name', '').split())
+    if not name or len(name) > 80:
+        abort(400, description='Give the group a name of up to 80 characters.')
+    mentor = users.get(request.form.get('mentor_id', type=int))
+    if not mentor or mentor.get('role') != 'mentor':
+        abort(400, description='Choose an existing mentor for the group.')
+    if not mentor_is_approved(mentor):
+        abort(409, description='Approve this mentor before giving them a group.')
+    mentee_ids = chosen_mentees(users)
+    if len(mentee_ids) < 2:
+        abort(400, description='Choose at least two mentees. For one student, create a regular pairing instead.')
+    now = int(time.time())
+    with get_db() as db:
+        group_id = db.execute('INSERT INTO learning_groups(name, mentor_id, created_by, created_at) VALUES (?, ?, ?, ?)',
+                              (name, mentor['id'], g.current_user['id'], now)).lastrowid
+        db.executemany('INSERT INTO learning_group_members(group_id, mentee_id, added_at) VALUES (?, ?, ?)',
+                       [(group_id, mentee_id, now) for mentee_id in mentee_ids])
+    flash(f'Group “{name}” created. The mentor and all {len(mentee_ids)} mentees can now open its room.', 'success')
+    return redirect(url_for('pairings', _anchor='group-' + str(group_id)))
+
+
+@learning.post('/coordinator/groups/<int:group_id>')
+def update_group(group_id):
+    require_coordinator()
+    users = users_by_id()
+    group = groups_by_id(users).get(group_id)
+    if group is None:
+        abort(404)
+    action = request.form.get('action')
+    now = int(time.time())
+    with get_db() as db:
+        if action == 'add_members':
+            mentee_ids = chosen_mentees(users)
+            if not mentee_ids:
+                abort(400, description='Choose at least one mentee to add.')
+            for mentee_id in mentee_ids:
+                # Re-adding a former member restores their access to the same room.
+                db.execute('INSERT OR IGNORE INTO learning_group_members(group_id, mentee_id, added_at) VALUES (?, ?, ?)',
+                           (group_id, mentee_id, now))
+                db.execute('UPDATE learning_group_members SET removed_at = NULL, added_at = ? '
+                           'WHERE group_id = ? AND mentee_id = ? AND removed_at IS NOT NULL', (now, group_id, mentee_id))
+            message = 'Mentees added to the group.'
+        elif action == 'remove_member':
+            db.execute('UPDATE learning_group_members SET removed_at = ? '
+                       'WHERE group_id = ? AND mentee_id = ? AND removed_at IS NULL',
+                       (now, group_id, request.form.get('mentee_id', type=int)))
+            message = 'Mentee removed from the group. Their past group lessons still count towards their hours.'
+        elif action == 'archive':
+            db.execute('UPDATE learning_groups SET archived_at = ? WHERE id = ? AND archived_at IS NULL', (now, group_id))
+            message = 'Group archived. Its history stays available to coordinators.'
+        elif action == 'restore':
+            if not mentor_is_approved(users.get(group['mentor_id'])):
+                abort(409, description='This group’s mentor is no longer approved.')
+            db.execute('UPDATE learning_groups SET archived_at = NULL WHERE id = ?', (group_id,))
+            message = 'Group restored. Its members can open the room again.'
+        else:
+            abort(400, description='Choose a valid group action.')
+    flash(message, 'success')
+    return redirect(url_for('pairings', _anchor='group-' + str(group_id)))
 
 
 @learning.get('/coordinator/lessons')

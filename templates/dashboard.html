@@ -144,8 +144,12 @@
             <a class="pair" href="{{ url_for('learning.room', mentor_id=connection.mentor_id, mentee_id=connection.mentee_id) }}" data-learning-pair="{{ connection.mentor_id }}-{{ connection.mentee_id }}">
               <span class="avatar" aria-hidden="true">{{ (partner.name | first | default(partner.username, true))[:1] | upper }}</span>
               <strong>{{ partner.name | join(' ') }}</strong>
+              {% if connection.is_group %}
+              <small>Group · {% if current_user.id != partner.mentor_id %}Mentor {{ partner.mentor.name | join(' ') }} · {% endif %}{{ partner.members | length }} student{{ 's' if partner.members | length != 1 }}: {{ partner.members | map(attribute='name') | map('first') | join(', ') }}</small>
+              {% else %}
               <small>{{ partner.role | title }} · <span class="participant-username">@{{ partner.username }}</span></small>
-              <span class="pair-foot"><span><b data-learning-hours>{{ connection.hours | learning_hours }}</b> learning hours · <b data-learning-completed>{{ connection.completed }}</b> recorded sessions</span><span class="go">Open pairing →</span></span>
+              {% endif %}
+              <span class="pair-foot"><span><b data-learning-hours>{{ connection.hours | learning_hours }}</b> learning hours · <b data-learning-completed>{{ connection.completed }}</b> recorded sessions</span><span class="go">Open {{ 'group' if connection.is_group else 'pairing' }} →</span></span>
               {% if partner.subjects %}<span class="pair-foot"><span><strong>Subjects:</strong> {{ partner.subjects | join(', ') | title }}</span></span>{% endif %}
             </a>
           {% else %}
@@ -154,11 +158,20 @@
           </div>
         </section>
 
+        {% if current_user.role == 'mentee' %}
+        <section class="panel group-callout" aria-labelledby="small-group-heading">
+          <span class="ic peach">{{ icons.users | safe }}</span>
+          <h2 id="small-group-heading">Learn with a friend</h2>
+          <p>Would you like to have a small group with your friend? Contact us and we’ll see if we can arrange it.</p>
+          <a class="button button-small button-dark" href="{{ url_for('contact') }}">Contact us</a>
+        </section>
+        {% endif %}
+
         <section class="panel" aria-labelledby="quick-links-heading">
           <div class="panel-head"><h2 id="quick-links-heading">Quick links</h2></div>
           <div class="quick">
             <a href="{{ url_for('learning_resources') }}"><span class="ic">{{ icons.book | safe }}</span><span><strong>Learning resources</strong><small>Subject materials, teaching guides, and lesson templates.</small></span></a>
-            {% if can_submit_materials %}<a href="{{ url_for('materials.submit') }}"><span class="ic peach">{{ icons.upload | safe }}</span><span><strong>Submit slides</strong><small>Share lesson materials with other mentors.</small></span></a>{% endif %}
+            {% if can_submit_materials %}<a href="{{ url_for('materials.submit') }}"><span class="ic peach">{{ icons.upload | safe }}</span><span><strong>Share a resource</strong><small>Upload slides or link a test you made.</small></span></a>{% endif %}
             {% if current_user.role == 'mentor' %}<a href="{{ url_for('code_of_conduct') }}"><span class="ic clay">{{ icons.shield | safe }}</span><span><strong id="dashboard-conduct-heading">Mentor Code of Conduct</strong><small>Conduct and safeguarding expectations for your mentoring sessions.</small></span></a>{% endif %}
             <a href="{{ url_for('contact') }}"><span class="ic tan">{{ icons.mail | safe }}</span><span><strong>Contact the team</strong><small>Questions about pairings or sessions.</small></span></a>
           </div>

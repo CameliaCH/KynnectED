@@ -250,13 +250,14 @@ def revoke_session_device():
                 remove_subscription(db, row['id'])
 
 
-def enqueue_message(db, message_id, mentor_id, mentee_id, sender_id):
-    recipient_id = mentee_id if sender_id == mentor_id else mentor_id
+def enqueue_message(db, message_id, mentor_id, mentee_id, recipient_ids):
+    """Queue a push for everyone in the room except the sender (one partner, or a whole group)."""
     now = int(time.time())
-    db.execute('''INSERT OR IGNORE INTO push_outbox
-        (message_id, subscription_id, recipient_id, mentor_id, mentee_id, expires_at, next_attempt)
-        SELECT ?, id, user_id, ?, ?, ?, ? FROM push_subscriptions WHERE user_id = ?''',
-        (message_id, mentor_id, mentee_id, now + DELIVERY_SECONDS, now, recipient_id))
+    for recipient_id in sorted(recipient_ids):
+        db.execute('''INSERT OR IGNORE INTO push_outbox
+            (message_id, subscription_id, recipient_id, mentor_id, mentee_id, expires_at, next_attempt)
+            SELECT ?, id, user_id, ?, ?, ?, ? FROM push_subscriptions WHERE user_id = ?''',
+            (message_id, mentor_id, mentee_id, now + DELIVERY_SECONDS, now, recipient_id))
 
 
 class NoRedirectSession(requests.Session):
@@ -265,7 +266,7 @@ class NoRedirectSession(requests.Session):
 
 
 def deliver_one():
-    from learning import get_db, active_pair
+    from learning import forget_groups, get_db, room_is_active, room_key_url, room_participants
     if not ready():
         return False
     now = int(time.time())
@@ -279,17 +280,20 @@ def deliver_one():
         db.execute('UPDATE push_outbox SET attempts = attempts + 1, next_attempt = ? WHERE id = ?', (now + 60, job['id']))
     subscription = db.execute('SELECT * FROM push_subscriptions WHERE id = ?', (job['subscription_id'],)).fetchone()
     users = {u['id']: u for u in read_accounts(current_app.config['USERS_FILE'])}
+    forget_groups()  # The worker reuses one app context; read group membership fresh.
     recipient = users.get(job['recipient_id'])
     if (not subscription or not recipient or subscription['user_id'] != job['recipient_id']
             or subscription['auth_version'] != recipient.get('auth_version', 0)
             or subscription['vapid_key'] != public_key()
-            or not active_pair(users.get(job['mentor_id']), users.get(job['mentee_id']))):
+            or not room_is_active(job['mentor_id'], job['mentee_id'], users)
+            or job['recipient_id'] not in room_participants(job['mentor_id'], job['mentee_id'], users)):
         with db:
             db.execute('DELETE FROM push_outbox WHERE id = ?', (job['id'],))
         return True
     tag = hashlib.sha256(f"{job['recipient_id']}:{job['mentor_id']}:{job['mentee_id']}".encode()).hexdigest()[:32]
-    notice = {'title': 'New KynnectED message', 'body': 'You have a new message in your pairing chat.',
-              'tag': tag, 'url': f"/pairings/{job['mentor_id']}/{job['mentee_id']}#chat"}
+    chat = 'group chat' if job['mentee_id'] < 0 else 'pairing chat'
+    notice = {'title': 'New KynnectED message', 'body': f'You have a new message in your {chat}.',
+              'tag': tag, 'url': f"/pairings/{job['mentor_id']}/{room_key_url(job['mentee_id'])}#chat"}
     try:
         with NoRedirectSession() as transport:
             webpush(subscription_info=json.loads(subscription['subscription']), data=json.dumps(notice),

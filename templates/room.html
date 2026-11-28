@@ -3,9 +3,15 @@
 {% block body_class %}interior-page{% endblock %}
 {% block content %}
   <main class="page-hero">
+    {% if pair.is_group %}
+    <span class="workspace-label">{{ 'Coordinator group review' if moderation else 'Your group room' }}</span>
+    <h1>{{ pair.mentee.name | first }}</h1>
+    <p class="tagline">{{ pair.mentor.name | join(' ') }} (mentor) with {{ pair.mentee.members | map(attribute='name') | map('join', ' ') | join(', ') or 'no students yet' }}</p>
+    {% else %}
     <span class="workspace-label">{{ 'Coordinator pairing review' if moderation else 'Your pairing room' }}</span>
     <h1>{{ pair.mentor.name | first }} &amp; {{ pair.mentee.name | first }}</h1>
     <p class="tagline">{{ pair.mentor.name | join(' ') }} (mentor) &amp; {{ pair.mentee.name | join(' ') }} (mentee)</p>
+    {% endif %}
   </main>
   <div class="page-body workspace-body room-body">
     <nav class="workspace-nav" aria-label="Pairing room sections">
@@ -15,13 +21,13 @@
       {% if current_user.is_coordinator %}<a href="{{ url_for('learning.monitor') }}">Lesson monitoring</a>{% endif %}
     </nav>
     {% if pair.read_only %}<p class="room-notice">Read-only admin view.</p>{% endif %}
-    {% if not pair.active %}<p class="room-notice">This pairing is inactive. Its history is available to coordinators, but new lessons, recordings, and messages are disabled.</p>{% endif %}
+    {% if not pair.active %}<p class="room-notice">This {{ 'group' if pair.is_group else 'pairing' }} is inactive. Its history is available to coordinators, but new lessons, recordings, and messages are disabled.</p>{% endif %}
     <div class="workspace-stats room-stats" data-learning-pair="{{ pair.mentor.id }}-{{ pair.mentee.id }}">
       <div class="workspace-stat"><strong data-learning-hours>{{ summary.hours | learning_hours }}</strong><span>Learning hours together</span><small><span data-learning-duration>{{ summary.duration_label }}</span> recorded</small></div>
       <div class="workspace-stat"><strong data-learning-completed>{{ summary.completed }}</strong><span>Sessions with attendance</span></div>
       <div class="workspace-stat"><strong data-learning-completed>{{ recordings | length }}</strong><span>Session recordings</span></div>
     </div>
-    <p class="availability-help">Completed hours use recording duration, not planned time. Attendance is recorded for both participants when a video is uploaded.</p>
+    <p class="availability-help">Completed hours use recording duration, not planned time. Attendance is recorded for {{ 'everyone in the group' if pair.is_group else 'both participants' }} when a video is uploaded.</p>
 
     <section id="lessons" class="room-section" aria-labelledby="lessons-heading">
       <div class="section-heading"><h2 id="lessons-heading">Lessons</h2><span class="availability-help">{{ timezone }} (UTC+8)</span></div>
@@ -62,7 +68,7 @@
       {% for lesson in finished %}
         <article class="workspace-panel lesson-card" id="lesson-{{ lesson.id }}">
           {% if lesson.recorded_at %}
-          <span class="workspace-label">Attendance recorded · Both participants present</span>
+          <span class="workspace-label">Attendance recorded · {{ 'All group members' if pair.is_group else 'Both participants' }} present</span>
           <h3>{{ lesson.title }}</h3>
           <p>{{ lesson.start_label }} · <span data-lesson-duration="{{ lesson.id }}">{{ lesson.duration_label }}</span> of recorded learning</p>
           {% if lesson.recording_available %}
@@ -93,8 +99,12 @@
     <section id="chat" class="room-section workspace-panel" aria-labelledby="chat-heading"
              data-messages-url="{{ url_for('learning.messages', mentor_id=pair.mentor.id, mentee_id=pair.mentee.id) }}" data-user-id="{{ current_user.id }}"
              {% if moderation %}data-can-delete="true" data-csrf="{{ csrf_token() }}" data-delete-messages-url="{{ url_for('learning.coordinator_room', mentor_id=pair.mentor.id, mentee_id=pair.mentee.id) }}/messages"{% endif %}>
-      <h2 id="chat-heading">Pairing chat</h2>
+      <h2 id="chat-heading">{{ 'Group chat' if pair.is_group else 'Pairing chat' }}</h2>
+      {% if pair.is_group %}
+      <p class="availability-help">Everyone in this group can read and send messages here: {{ pair.mentor.name | first }} and {{ pair.mentee.members | map(attribute='name') | map('first') | join(', ') }}. Coordinators can view it for support.</p>
+      {% else %}
       <p class="availability-help">A conversation between {{ pair.mentor.name | first }} and {{ pair.mentee.name | first }}. Coordinators can view it for support.</p>
+      {% endif %}
       <button id="chat-older" type="button" class="room-link-button" {% if messages | length < 50 %}hidden{% endif %}>Load earlier messages</button>
       <ol id="chat-messages" class="chat-messages" aria-label="Chat messages" aria-live="polite" aria-relevant="additions">
         {% for message in messages %}
@@ -109,7 +119,7 @@
         <form id="chat-form" class="account-form lesson-form" action="{{ url_for('learning.messages', mentor_id=pair.mentor.id, mentee_id=pair.mentee.id) }}" method="post">
           <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
           <label for="chat-message">Message</label>
-          <textarea id="chat-message" name="message" rows="3" required maxlength="2000" placeholder="Write a message to your pairing…"></textarea>
+          <textarea id="chat-message" name="message" rows="3" required maxlength="2000" placeholder="Write a message to your {{ 'group' if pair.is_group else 'pairing' }}…"></textarea>
           <button class="btn-signin" type="submit">Send message</button>
         </form>
       {% else %}<p class="availability-help">This chat is read-only for you.</p>{% endif %}

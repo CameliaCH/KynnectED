@@ -51,6 +51,40 @@ class ResourceTests(unittest.TestCase):
         return self.client.post(f'/materials/{material_id}/review', data={
             '_csrf_token': 'resource-csrf', 'action': action, **changes})
 
+    def submit_link(self, link='https://forms.gle/AbC123', **changes):
+        return self.client.post('/learning-resources/submit', data={
+            '_csrf_token': 'resource-csrf', 'title': 'Fractions quiz – IGCSE Maths', 'folder': 'maths',
+            'kind': 'link', 'link_url': link, **changes})
+
+    def test_mentor_can_share_a_link_that_appears_after_approval(self):
+        self.auth(1)
+        form = self.client.get('/learning-resources/submit').get_data(as_text=True)
+        self.assertIn('syllabus or exam board', form)
+        self.assertIn('Make sure the link is public', form)
+        self.assertEqual(self.submit_link().status_code, 302)
+        [material] = self.submissions()
+        self.assertEqual((material['link_url'], material['status'], material['filename']), ('https://forms.gle/AbC123', 'pending', ''))
+        self.auth(2)
+        self.assertNotIn('forms.gle', self.client.get('/learning-resources/maths').get_data(as_text=True))
+        self.auth(3)
+        self.assertIn('Open link to review', self.client.get('/coordinator/materials').get_data(as_text=True))
+        self.review(material['id'])
+        self.auth(2)
+        folder = self.client.get('/learning-resources/maths').get_data(as_text=True)
+        self.assertIn('href="https://forms.gle/AbC123" target="_blank" rel="noopener noreferrer"', folder)
+        self.assertEqual(self.client.get(f"/materials/{material['id']}/download").status_code, 404)
+
+    def test_links_must_be_full_https_addresses(self):
+        self.auth(1)
+        for link in ['', 'forms.gle/abc', 'http://forms.gle/abc', 'javascript:alert(1)', 'https://user:pw@example.com/x',
+                     'https://exa mple.com', 'https://' + 'a' * 2000 + '.com']:
+            self.assertEqual(self.submit_link(link).status_code, 400, link)
+        both = self.client.post('/learning-resources/submit', data={
+            '_csrf_token': 'resource-csrf', 'title': 'Quiz', 'folder': 'maths', 'kind': 'link',
+            'link_url': 'https://forms.gle/x', 'material': (io.BytesIO(b'%PDF-1.4'), 'a.pdf')}, content_type='multipart/form-data')
+        self.assertEqual(both.status_code, 400)
+        self.assertEqual(self.submissions(), [])
+
     def test_folder_urls_require_login(self):
         for folders in RESOURCE_GROUPS.values():
             for slug, _ in folders:
@@ -185,7 +219,7 @@ class ResourceTests(unittest.TestCase):
         html = self.client.get('/learning-resources/submit?folder=maths').get_data(as_text=True)
         self.assertIn('value="maths" selected', html)
         self.auth(2)
-        self.assertNotIn('Submit slides', self.client.get('/learning-resources').get_data(as_text=True))
+        self.assertNotIn('Share a resource', self.client.get('/learning-resources').get_data(as_text=True))
 
 
     def test_mentors_can_upload_to_every_student_folder_but_no_mentor_folder(self):
@@ -195,7 +229,7 @@ class ResourceTests(unittest.TestCase):
             with self.subTest(folder=slug):
                 self.assertNotIn(f'value="{slug}"', form)
                 html = self.client.get(f'/learning-resources/{slug}').get_data(as_text=True)
-                self.assertNotIn('Submit slides', html)
+                self.assertNotIn('Share a resource', html)
                 self.assertEqual(self.upload(folder=slug, is_coordinator='true').status_code, 403)
                 self.assertEqual(self.submissions(), [])
                 self.assertEqual(list((self.root / 'materials').glob('*')), [])

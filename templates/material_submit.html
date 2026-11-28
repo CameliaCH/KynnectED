@@ -1,19 +1,32 @@
 {% extends "base.html" %}
-{% block title %}Submit slides · KynnectED{% endblock %}
+{% block title %}Share a resource · KynnectED{% endblock %}
 {% block body_class %}interior-page{% endblock %}
 {% block content %}
 <main class="wrap folder-page">
-  <nav class="breadcrumb" aria-label="Breadcrumb"><a href="{{ url_for('learning_resources') }}">Resources</a><span aria-hidden="true">/</span><span>Submit slides</span></nav>
-  <h1>Share your slides</h1><p>{% if not current_user.is_coordinator %}For students only. {% endif %}A coordinator will review your material before it appears in the library.</p>
+  <nav class="breadcrumb" aria-label="Breadcrumb"><a href="{{ url_for('learning_resources') }}">Resources</a><span aria-hidden="true">/</span><span>Share a resource</span></nav>
+  <h1>Share a resource</h1><p>Upload slides, or share a link to a test, quiz or worksheet you made (for example a Google Form). {% if not current_user.is_coordinator %}Resources go in the student folders. {% endif %}A coordinator will review it before it appears in the library.</p>
   <form class="account-form lesson-form workspace-panel material-submission-form" method="post" enctype="multipart/form-data">
     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-    <label for="material-title">Title</label><input id="material-title" name="title" required maxlength="120">
+    <label for="material-title">Title</label><input id="material-title" name="title" required maxlength="120" aria-describedby="material-title-help" placeholder="e.g. Quadratic equations quiz – IGCSE Maths (0580)">
+    <p id="material-title-help" class="availability-help">Be specific: include the topic, and the syllabus or exam board if it applies, so students can find the right resource.</p>
     <label for="material-folder">Folder</label><select id="material-folder" name="folder" required><option value="">Choose a folder</option>{% for slug, title in folders.items() %}<option value="{{ slug }}" {% if request.args.get('folder') == slug %}selected{% endif %}>{{ title }}</option>{% endfor %}</select>
-    <label for="material-file">Slide file</label><input id="material-file" name="material" type="file" accept=".pdf,.pptx" required>
-    <p class="availability-help">PDF or PowerPoint (.pptx), up to {{ max_material_mb }} MB.</p><button class="btn-signin" type="submit">Submit for approval</button>
+    <fieldset class="material-kind">
+      <legend>What are you sharing?</legend>
+      <label><input type="radio" id="kind-file" name="kind" value="file" checked> A file (slides or PDF)</label>
+      <label><input type="radio" id="kind-link" name="kind" value="link"> A link (e.g. a Google Form test)</label>
+    </fieldset>
+    <div class="material-file-fields">
+      <label for="material-file">Slide file</label><input id="material-file" name="material" type="file" accept=".pdf,.pptx">
+      <p class="availability-help">PDF or PowerPoint (.pptx), up to {{ max_material_mb }} MB.</p>
+    </div>
+    <div class="material-link-fields">
+      <label for="material-link">Link</label><input id="material-link" name="link_url" type="url" maxlength="2000" placeholder="https://forms.gle/…" aria-describedby="material-link-help">
+      <p id="material-link-help" class="availability-help"><strong>Make sure the link is public</strong> so every student can open it without asking for access. For Google Docs, Slides or Drive files, set sharing to “Anyone with the link”. For Google Forms, turn off any setting that limits the form to your organisation or requires students to sign in.</p>
+    </div>
+    <button class="btn-signin" type="submit">Submit for approval</button>
   </form>
   <section class="room-section" aria-labelledby="my-submissions"><h2 id="my-submissions">Your submissions</h2>
-    {% for material in submissions %}<article class="workspace-panel material-card"><span class="workspace-label">{{ 'Declined' if material.status == 'rejected' else material.status | title }} · {{ all_folders.get(material.folder, material.folder) }}</span><h3>{{ material.title }}</h3>{% if material.review_note %}<p>Coordinator feedback: {{ material.review_note }}</p>{% endif %}<a class="room-text-link" href="{{ url_for('materials.download', material_id=material.id) }}">Download submitted file</a></article>{% else %}<p>No submissions yet.</p>{% endfor %}
+    {% for material in submissions %}<article class="workspace-panel material-card"><span class="workspace-label">{{ 'Declined' if material.status == 'rejected' else material.status | title }} · {{ all_folders.get(material.folder, material.folder) }}</span><h3>{{ material.title }}</h3>{% if material.review_note %}<p>Coordinator feedback: {{ material.review_note }}</p>{% endif %}{% if material.link_url %}<a class="room-text-link" href="{{ material.link_url }}" target="_blank" rel="noopener noreferrer">Open submitted link</a>{% else %}<a class="room-text-link" href="{{ url_for('materials.download', material_id=material.id) }}">Download submitted file</a>{% endif %}</article>{% else %}<p>No submissions yet.</p>{% endfor %}
   </section>
 </main>
 {% endblock %}

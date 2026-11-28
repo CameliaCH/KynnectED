@@ -553,3 +553,9 @@ dialog::backdrop { background: rgba(46, 37, 30, .55); }
 /* Neutralise legacy rules in style.css that share these class names */
 .cards { flex-wrap: initial; justify-content: initial; padding: 0; background: none; }
 .card { width: auto; max-width: none; }
+
+/* Mentee dashboard: small-group invitation */
+.group-callout { display: grid; gap: 8px; justify-items: start; background: var(--peach-soft); box-shadow: none; }
+.group-callout h2 { margin: 6px 0 0; font-size: 1.3rem; }
+.group-callout p { margin: 0 0 8px; font-size: .9rem; }
+.group-callout .ic { background: var(--paper); }

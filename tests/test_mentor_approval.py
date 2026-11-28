@@ -146,8 +146,8 @@ class MentorApprovalTests(unittest.TestCase):
         self.assertIn('applicant@example.com', html)
         self.assertNotIn('Your pairings', html)
         self.assertEqual(self.client.get('/learning-resources/submit').status_code, 403)
-        self.assertNotIn('Submit slides', self.client.get('/learning-resources').get_data(as_text=True))
-        self.assertNotIn('Submit slides', self.client.get('/learning-resources/english').get_data(as_text=True))
+        self.assertNotIn('Share a resource', self.client.get('/learning-resources').get_data(as_text=True))
+        self.assertNotIn('Share a resource', self.client.get('/learning-resources/english').get_data(as_text=True))
         self.assertEqual(self.client.get('/learning-resources/safeguarding-guidance').status_code, 200)
         # Even manually inserted partner IDs cannot turn a pending mentor into an active pairing.
         with edit_accounts(self.accounts) as users:

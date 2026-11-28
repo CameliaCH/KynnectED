@@ -11,7 +11,7 @@ import click
 from jinja2 import ChoiceLoader, FileSystemLoader
 from account_store import read_accounts, edit_accounts, session_secret, mentor_is_approved, valid_contact_email, normalize_contact_number
 from account_store import account_email, account_whatsapp, next_account_id
-from learning import learning, activity_for_user, room_summary, recording_report_summaries, MISSING_RECORDING_REASONS
+from learning import learning, activity_for_user, groups_by_id, room_summary, recording_report_summaries, user_groups, MISSING_RECORDING_REASONS
 from materials import materials, approved_materials, approved_counts, submission_folders
 from recordings import recordings
 from password_reset import password_reset, init_password_reset
@@ -597,8 +597,12 @@ def dashboard():
         mentee_id = partner["id"] if g.current_user["role"] == "mentor" else g.current_user["id"]
         connections.append({"user": partner, "mentor_id": mentor_id, "mentee_id": mentee_id,
                             **room_summary(mentor_id, mentee_id)})
+    users_map = {user["id"]: user for user in users}
+    for group in user_groups(g.current_user["id"], users_map):
+        connections.append({"user": group, "mentor_id": group["mentor_id"], "mentee_id": group["id"],
+                            "is_group": True, **room_summary(group["mentor_id"], group["id"])})
     return render_template("dashboard.html", connections=connections,
-                           activity=activity_for_user(g.current_user["id"], {user["id"]: user for user in users}),
+                           activity=activity_for_user(g.current_user["id"], users_map),
                            timezone=app.config["LESSON_TIMEZONE"])
 
 
@@ -626,6 +630,7 @@ def pairings():
                 for user in users if user.get("role") == "mentee" or mentor_is_approved(user)]
     return render_template("pairings.html", mentors=users_for_role(users, "mentor"),
                            mentees=users_for_role(users, "mentee"), pairs=pairing_rows(users), profiles=profiles,
+                           groups=list(groups_by_id({user["id"]: user for user in users}).values()),
                            matching_output=matching_results(profiles, include_scores=False))
 
 
