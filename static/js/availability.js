@@ -121,7 +121,7 @@ function initializeAvailabilityPicker(days) {
       row.append(selections);
       week.append(row);
     });
-    document.getElementById('availability-progress').textContent = `${days.filter(day => day.length > 0).length} of 7 days set. Select times or mark unavailable for each day.`;
+    document.getElementById('availability-progress').textContent = `${days.filter(day => day.length > 0).length} of 7 days done. Every day needs a ✓: select times, or press “Not available this day”.`;
     copyInputs.forEach((input, index) => {
       input.disabled = index === activeDay;
       input.closest('label').hidden = index === activeDay;
@@ -167,4 +167,13 @@ function initializeAvailabilityPicker(days) {
     updateDay(activeDay, days[activeDay], `Copied ${names[activeDay]}'s availability to ${targets.join(', ')}.`);
   });
   render();
+  return {
+    // Days still without times or "Not available", in the order shown (Monday first).
+    missingDays: () => order.filter(index => days[index].length === 0).map(index => ({ index, name: names[index] })),
+    showDay(index) {
+      activeDay = index;
+      render();
+      dayButtons.get(index).focus();
+    },
+  };
 }

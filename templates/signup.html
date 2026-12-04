@@ -89,12 +89,20 @@
         </div>
 
         <div id="part4" class="availability-picker" style="display: none;">
+            <div class="availability-instructions" role="note">
+                <p><strong>Fill in all 7 days before pressing Next.</strong> Every day needs a ✓, including days you can’t do.</p>
+                <ol>
+                    <li>Click a day below.</li>
+                    <li>Select every time you are available that day, <strong>or</strong> press <strong>Not available this day</strong> if you can’t do that day.</li>
+                    <li>Repeat until <strong>all 7 days show a ✓</strong>. Then press Next.</li>
+                </ol>
+            </div>
             <div class="availability-days" role="group" aria-label="Choose a day"></div>
             <div class="availability-layout">
                 <section class="availability-editor" aria-labelledby="availability-day-heading">
                     <h3 id="availability-day-heading"></h3>
                     <p class="availability-help">Select all the one-hour sessions that work for you. Times use your local time.</p>
-                    <button type="button" class="availability-unavailable" aria-pressed="false">Unavailable this day</button>
+                    <button type="button" class="availability-unavailable" aria-pressed="false">Not available this day</button>
                     <div class="availability-slots" role="group" aria-label="Available one-hour sessions"></div>
                     <div class="availability-custom">
                         <label for="availability-start">Custom start time</label>
@@ -171,6 +179,23 @@
 
     {% include "mentor_conduct_dialog.html" %}
     {% include "learner_guidelines_dialog.html" %}
+    <dialog id="availability-incomplete-dialog" class="mentor-conduct-dialog availability-dialog" aria-labelledby="availability-reminder-heading">
+      <div class="conduct-dialog-header">
+        <h2 id="availability-reminder-heading" tabindex="-1" autofocus>Please fill in every day</h2>
+        <button id="availability-reminder-close" class="conduct-close" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="conduct-dialog-body">
+        <p><span id="availability-missing-count"></span> not filled in yet: <strong id="availability-missing-days"></strong>.</p>
+        <p>Every day needs a ✓ before you can continue, even days you can’t do. For each of these days:</p>
+        <ul>
+          <li>select the times you are available, <strong>or</strong></li>
+          <li>press <strong>Not available this day</strong> if you can’t do that day.</li>
+        </ul>
+      </div>
+      <div class="conduct-dialog-footer">
+        <button class="button" id="availability-reminder-go" type="button">Fill in the next day</button>
+      </div>
+    </dialog>
 
     <script>
         const availabilityPreview = {{ availability_preview | tojson }};
@@ -427,12 +452,12 @@
                 }, 500);
             }
             if (document.getElementById("part4").style.display != "none") {
-                for (i of days) {
-                    if (i.length == 0) {
-                        document.getElementById("error").innerHTML = "Please select your availability for all seven days before pressing 'Next'.";
-                        document.getElementById("error").classList.add("show");
-                        return;
-                    }
+                const missing = availabilityPicker.missingDays();
+                if (missing.length) {
+                    document.getElementById("error").textContent = "Please fill in all 7 days before pressing 'Next'.";
+                    document.getElementById("error").classList.add("show");
+                    showAvailabilityReminder(missing);
+                    return;
                 }
                 document.getElementById("overlay").classList.add("visible");
                 setTimeout(() => {
@@ -700,7 +725,22 @@
     </script>
     <script src="{{ url_for('static', filename='js/availability.js') }}"></script>
     <script>
-        initializeAvailabilityPicker(days);
+        const availabilityPicker = initializeAvailabilityPicker(days);
+        const availabilityDialog = document.getElementById("availability-incomplete-dialog");
+        let firstMissingDay = null;
+        function showAvailabilityReminder(missing) {
+            firstMissingDay = missing[0];
+            document.getElementById("availability-missing-days").textContent = missing.map(day => day.name).join(", ");
+            document.getElementById("availability-missing-count").textContent =
+                missing.length === 1 ? "1 day is" : `${missing.length} days are`;
+            document.getElementById("availability-reminder-go").textContent = `Fill in ${firstMissingDay.name}`;
+            availabilityDialog.showModal();
+        }
+        document.getElementById("availability-reminder-close").addEventListener("click", () => availabilityDialog.close());
+        document.getElementById("availability-reminder-go").addEventListener("click", () => {
+            availabilityDialog.close();
+            if (firstMissingDay) availabilityPicker.showDay(firstMissingDay.index);
+        });
         if (availabilityPreview) {
             for (let step = 1; step <= 7; step++) {
                 document.getElementById(`part${step}`).style.display = step === 4 ? "flex" : "none";

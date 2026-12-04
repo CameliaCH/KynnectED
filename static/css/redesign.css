@@ -532,3 +532,10 @@ dialog h2 { font-size: 2rem; }
 .meet-notice p { margin: 0; font-size: .92rem; }
 .meet-notice button { flex-shrink: 0; }
 @media (max-width: 640px) { .meet-notice { flex-direction: column; align-items: flex-start; } }
+
+/* Signup availability: clear instructions and the "fill in every day" reminder */
+.availability-instructions { padding: 14px 18px; border: 1px solid var(--line); border-left: 4px solid #CF7B4D; border-radius: 12px; background: var(--yellow-soft); }
+.availability-instructions p { margin: 0 0 6px; }
+.availability-instructions ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.availability-dialog { width: min(520px, calc(100% - 32px)); }
+.availability-dialog ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
