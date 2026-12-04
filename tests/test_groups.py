@@ -57,7 +57,7 @@ class GroupPairingTests(unittest.TestCase):
     def lesson_form(self, days=2):
         start = datetime.now(ZoneInfo("Asia/Kuala_Lumpur")) + timedelta(days=days)
         return {"_csrf_token": "test-csrf", "title": "Group fractions", "scheduled_at": start.strftime("%Y-%m-%dT%H:%M"),
-                "planned_minutes": "60", "zoom_url": "https://us06web.zoom.us/j/123456789"}
+                "planned_minutes": "60", "zoom_url": "https://meet.google.com/abc-defg-hij"}
 
     def test_coordinator_creates_group_and_every_member_shares_the_room(self):
         response = self.create_group(mentee_ids=(3, 4, 5))

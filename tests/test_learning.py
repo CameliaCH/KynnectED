@@ -48,7 +48,7 @@ class LearningTests(unittest.TestCase):
     def form(self, **changes):
         future = datetime.now(ZoneInfo("Asia/Kuala_Lumpur")) + timedelta(days=2)
         return {"_csrf_token": "test-csrf", "title": "Algebra practice", "scheduled_at": future.strftime("%Y-%m-%dT%H:%M"),
-                "planned_minutes": "60", "zoom_url": "https://us06web.zoom.us/j/123456789?pwd=example", **changes}
+                "planned_minutes": "60", "zoom_url": "https://meet.google.com/abc-defg-hij", **changes}
 
     def create(self, mentor=1, mentee=3, past=False, **changes):
         if past:
@@ -104,7 +104,7 @@ class LearningTests(unittest.TestCase):
             html = self.client.get("/dashboard").get_data(as_text=True)
             self.assertIn("Algebra practice", html)
             self.assertIn('/pairings/1/3', html)
-            self.assertIn("Join Zoom", html)
+            self.assertIn("Join Google Meet", html)
         self.auth(4)
         self.assertNotIn("Algebra practice", self.client.get("/dashboard").get_data(as_text=True))
         self.auth(1)
@@ -237,10 +237,28 @@ class LearningTests(unittest.TestCase):
         self.assertEqual(self.client.post('/pairings/1/4/lessons', data=data).status_code, 302)
 
     def test_invalid_schedule_and_zoom_links(self):
-        for url in ["javascript:alert(1)", "https://zoom.us.evil.example/j/1", "https://zoom.us@evil.example/j/1", "http://zoom.us/j/1"]:
+        for url in ["javascript:alert(1)", "https://meet.google.com.evil.example/abc", "https://meet.google.com@evil.example/abc",
+                    "http://meet.google.com/abc-defg-hij", "https://meet.google.com/", "https://zoom.us/j/1"]:
             self.assertEqual(self.client.post('/pairings/1/3/lessons', data=self.form(zoom_url=url)).status_code, 400)
         for change in [{"title": " "}, {"scheduled_at": "invalid"}, {"planned_minutes": "0"}, {"planned_minutes": "241"}, {"_csrf_token": "wrong"}]:
             self.assertEqual(self.client.post('/pairings/1/3/lessons', data=self.form(**change)).status_code, 400)
+
+    def test_older_zoom_lessons_can_be_rescheduled_without_changing_their_link(self):
+        lesson = self.create()
+        with app.app_context(), get_db() as db:
+            db.execute("UPDATE lessons SET zoom_url = 'https://us06web.zoom.us/j/1' WHERE id = ?", (lesson["id"],))
+        later = (datetime.now(ZoneInfo("Asia/Kuala_Lumpur")) + timedelta(days=3)).strftime("%Y-%m-%dT%H:%M")
+        edit = lambda url: self.client.post(f'/lessons/{lesson["id"]}/edit', data=self.form(scheduled_at=later, zoom_url=url))
+        self.assertEqual(edit("https://zoom.us/j/2").status_code, 400)  # New links must be Google Meet.
+        self.assertEqual(edit("https://us06web.zoom.us/j/1").status_code, 302)
+        self.assertIn("Join Zoom", self.client.get("/dashboard").get_data(as_text=True))
+        self.assertEqual(edit("https://meet.google.com/abc-defg-hij").status_code, 302)
+        self.assertIn("Join Google Meet", self.client.get("/dashboard").get_data(as_text=True))
+
+    def test_only_mentors_see_the_google_meet_notice(self):
+        self.assertIn('id="meet-notice"', self.client.get("/dashboard").get_data(as_text=True))
+        self.auth(3)
+        self.assertNotIn('id="meet-notice"', self.client.get("/dashboard").get_data(as_text=True))
 
     def test_cancelled_lessons_do_not_count_as_upcoming_or_attended(self):
         lesson = self.create()
@@ -269,7 +287,7 @@ class LearningTests(unittest.TestCase):
                 if finished:
                     self.assertIn('Awaiting upload', finished_html)
                     self.assertIn(f'action="/api/lessons/{lesson["id"]}/recording-uploads"', finished_html)
-                    self.assertNotIn('Open Zoom meeting', finished_html)
+                    self.assertNotIn('Open Google Meet', finished_html)
         self.assertIsNone(self.lesson(lesson['id'])['recorded_at'])
         # An elapsed lesson cannot be moved back into upcoming sessions.
         corrected = datetime.fromtimestamp(end, ZoneInfo('Asia/Kuala_Lumpur')) + timedelta(days=1)

@@ -66,6 +66,15 @@
       </div>
     </section>
     {% endif %}
+    {% if current_user and current_user.role == 'mentor' %}
+    <section class="meet-notice wrap" id="meet-notice" aria-labelledby="meet-notice-heading">
+      <div>
+        <h2 id="meet-notice-heading">We now use Google Meet for lessons</h2>
+        <p>Please use Google Meet instead of Zoom: it allows longer meetings than Zoom’s free plan. Free Google Meet accounts can’t record, so record each lesson with screen-recording software such as <a href="https://obsproject.com" target="_blank" rel="noopener noreferrer">OBS Studio</a> (free). Save it as an MP4 and check that everyone’s voices can be heard before the lesson starts.</p>
+      </div>
+      <button class="button button-small button-outline" id="meet-notice-dismiss" type="button">Got it</button>
+    </section>
+    {% endif %}
     {% if current_user and not account_email(current_user) and request.endpoint != 'complete_email' %}<p class="site-notice" role="status">Email is now required for password recovery. <a href="{{ url_for('complete_email') }}">Add your email address</a>.</p>{% endif %}
     {% for category, message in get_flashed_messages(with_categories=true) %}<p class="site-notice" role="status">{{ message }}</p>{% endfor %}
     {% block content %}{% endblock %}

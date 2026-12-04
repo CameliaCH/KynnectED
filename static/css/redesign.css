@@ -524,3 +524,11 @@ dialog h2 { font-size: 2rem; }
 .material-file-fields, .material-link-fields { display: grid; gap: 8px; }
 .material-submission-form:has(#kind-file:checked) .material-link-fields,
 .material-submission-form:has(#kind-link:checked) .material-file-fields { display: none; }
+
+/* Mentor notice: lessons now use Google Meet (shared by both designs) */
+.meet-notice { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-block: 24px; padding: 20px 24px; border: 1px solid var(--line); border-left: 4px solid #CF7B4D; border-radius: 12px; background: var(--yellow-soft); }
+.meet-notice[hidden] { display: none; }
+.meet-notice h2 { margin: 0 0 6px; font-size: 1.1rem; }
+.meet-notice p { margin: 0; font-size: .92rem; }
+.meet-notice button { flex-shrink: 0; }
+@media (max-width: 640px) { .meet-notice { flex-direction: column; align-items: flex-start; } }

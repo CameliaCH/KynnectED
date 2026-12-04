@@ -8,7 +8,7 @@
   <label for="{{ field_prefix }}-duration">Planned duration (minutes)
     <input id="{{ field_prefix }}-duration" type="number" name="planned_minutes" min="15" max="240" required value="{{ lesson.planned_minutes if lesson else 60 }}">
   </label>
-  <label for="{{ field_prefix }}-zoom">Zoom meeting link
-    <input id="{{ field_prefix }}-zoom" type="url" name="zoom_url" maxlength="2000" required value="{{ lesson.zoom_url if lesson else '' }}" placeholder="https://zoom.us/j/…">
+  <label for="{{ field_prefix }}-zoom">Google Meet link
+    <input id="{{ field_prefix }}-zoom" type="url" name="zoom_url" maxlength="2000" required value="{{ lesson.zoom_url if lesson else '' }}" placeholder="https://meet.google.com/abc-defg-hij">
   </label>
 </div>

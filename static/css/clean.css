@@ -559,3 +559,5 @@ dialog::backdrop { background: rgba(46, 37, 30, .55); }
 .group-callout h2 { margin: 6px 0 0; font-size: 1.3rem; }
 .group-callout p { margin: 0 0 8px; font-size: .9rem; }
 .group-callout .ic { background: var(--paper); }
+
+.meet-notice { border: 0; border-left: 4px solid var(--accent); border-radius: var(--radius); background: var(--yellow-soft); }

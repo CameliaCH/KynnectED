@@ -72,3 +72,15 @@ document.querySelectorAll('.signup-options > span').forEach(choice => {
     }
   });
 });
+// Mentors can dismiss the Google Meet notice; it stays hidden on this device.
+const meetNotice = document.getElementById('meet-notice');
+if (meetNotice) {
+  const key = 'kynnected-meet-notice-dismissed';
+  try {
+    if (localStorage.getItem(key) === '1') meetNotice.hidden = true;
+  } catch (error) { /* Storage unavailable: keep showing the notice. */ }
+  document.getElementById('meet-notice-dismiss').addEventListener('click', () => {
+    meetNotice.hidden = true;
+    try { localStorage.setItem(key, '1'); } catch (error) { /* Hidden for this page view only. */ }
+  });
+}

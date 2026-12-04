@@ -426,6 +426,7 @@ def present_lesson(row, users=None, now=None):
     lesson["mentee"] = room_partner(lesson["mentee_id"], users) or {
         "name": ["Former group" if lesson["is_group"] else "Former mentee"], "members": []}
     lesson["active_pair"] = room_is_active(lesson["mentor_id"], lesson["mentee_id"], users)
+    lesson["meeting_label"] = meeting_label(lesson["zoom_url"])
     lesson["start_label"] = local_datetime(lesson["scheduled_at"]).strftime("%a, %d %b %Y · %H:%M")
     lesson["datetime_input"] = local_datetime(lesson["scheduled_at"]).strftime("%Y-%m-%dT%H:%M")
     lesson["duration_label"] = recording_duration_label(lesson["recording_seconds"])
@@ -550,7 +551,20 @@ def coordinator_room(mentor_id, mentee_id):
     return room(mentor_id, mentee_id, moderation=True)
 
 
-def parse_lesson_form():
+def meeting_host(url):
+    try:
+        return (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def meeting_label(url):
+    """Older lessons keep their Zoom links; new lessons use Google Meet."""
+    host = meeting_host(url)
+    return "Zoom" if host in {"zoom.us", "zoom.com"} or host.endswith((".zoom.us", ".zoom.com")) else "Google Meet"
+
+
+def parse_lesson_form(current_url=None):
     title = request.form.get("title", "").strip()
     if not title or len(title) > 120:
         abort(400, description="Enter a lesson title of up to 120 characters.")
@@ -564,16 +578,18 @@ def parse_lesson_form():
             raise ValueError()
     except (ValueError, OverflowError):
         abort(400, description="Choose a valid lesson date and a duration between 15 and 240 minutes.")
+    # The column is still called zoom_url; lessons now use Google Meet links. An older
+    # lesson's unchanged Zoom link stays valid so it can still be rescheduled.
     zoom_url = request.form.get("zoom_url", "").strip()
-    try:
-        parsed = urlsplit(zoom_url)
-        host = (parsed.hostname or "").lower()
-        valid_host = any(host == domain or host.endswith("." + domain) for domain in ["zoom.us", "zoom.com"])
-        if (parsed.scheme != "https" or not valid_host or parsed.username or parsed.password
-                or parsed.port not in {None, 443} or len(zoom_url) > 2000 or any(c.isspace() for c in zoom_url)):
-            raise ValueError()
-    except ValueError:
-        abort(400, description="Paste a valid HTTPS Zoom meeting link, such as https://zoom.us/j/123456789.")
+    if current_url is None or zoom_url != current_url:
+        try:
+            parsed = urlsplit(zoom_url)
+            if (parsed.scheme != "https" or (parsed.hostname or "").lower() != "meet.google.com"
+                    or parsed.path.strip("/") == "" or parsed.username or parsed.password
+                    or parsed.port not in {None, 443} or len(zoom_url) > 2000 or any(c.isspace() for c in zoom_url)):
+                raise ValueError()
+        except ValueError:
+            abort(400, description="Paste a valid Google Meet link, such as https://meet.google.com/abc-defg-hij.")
     return title, scheduled_at, duration, zoom_url
 
 
@@ -620,7 +636,7 @@ def create_lesson(mentor_id, mentee_id):
 @learning.post('/lessons/<lesson_id>/edit')
 def edit_lesson(lesson_id):
     lesson, _ = lesson_access(lesson_id, manage=True)
-    values = parse_lesson_form()
+    values = parse_lesson_form(current_url=lesson["zoom_url"])
     db = get_db()
     with db:
         db.execute("BEGIN IMMEDIATE")
