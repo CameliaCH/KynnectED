@@ -238,22 +238,25 @@ class LearningTests(unittest.TestCase):
 
     def test_invalid_schedule_and_zoom_links(self):
         for url in ["javascript:alert(1)", "https://meet.google.com.evil.example/abc", "https://meet.google.com@evil.example/abc",
-                    "http://meet.google.com/abc-defg-hij", "https://meet.google.com/", "https://zoom.us/j/1"]:
+                    "http://meet.google.com/abc-defg-hij", "https://meet.google.com/", "https://zoom.us.evil.example/j/1",
+                    "https://zoom.us@evil.example/j/1", "http://zoom.us/j/1", "https://zoom.us/"]:
             self.assertEqual(self.client.post('/pairings/1/3/lessons', data=self.form(zoom_url=url)).status_code, 400)
         for change in [{"title": " "}, {"scheduled_at": "invalid"}, {"planned_minutes": "0"}, {"planned_minutes": "241"}, {"_csrf_token": "wrong"}]:
             self.assertEqual(self.client.post('/pairings/1/3/lessons', data=self.form(**change)).status_code, 400)
 
-    def test_older_zoom_lessons_can_be_rescheduled_without_changing_their_link(self):
-        lesson = self.create()
-        with app.app_context(), get_db() as db:
-            db.execute("UPDATE lessons SET zoom_url = 'https://us06web.zoom.us/j/1' WHERE id = ?", (lesson["id"],))
-        later = (datetime.now(ZoneInfo("Asia/Kuala_Lumpur")) + timedelta(days=3)).strftime("%Y-%m-%dT%H:%M")
-        edit = lambda url: self.client.post(f'/lessons/{lesson["id"]}/edit', data=self.form(scheduled_at=later, zoom_url=url))
-        self.assertEqual(edit("https://zoom.us/j/2").status_code, 400)  # New links must be Google Meet.
-        self.assertEqual(edit("https://us06web.zoom.us/j/1").status_code, 302)
-        self.assertIn("Join Zoom", self.client.get("/dashboard").get_data(as_text=True))
-        self.assertEqual(edit("https://meet.google.com/abc-defg-hij").status_code, 302)
-        self.assertIn("Join Google Meet", self.client.get("/dashboard").get_data(as_text=True))
+    def test_lessons_accept_google_meet_or_zoom_links(self):
+        for url, label in [("https://meet.google.com/abc-defg-hij", "Join Google Meet"),
+                           ("https://us06web.zoom.us/j/123456789?pwd=example", "Join Zoom")]:
+            with app.app_context(), get_db() as db:
+                db.execute("DELETE FROM lessons")
+            self.create(zoom_url=url)
+            self.assertIn(label, self.client.get("/dashboard").get_data(as_text=True))
+        lesson = self.create(scheduled_at=(datetime.now(ZoneInfo("Asia/Kuala_Lumpur")) + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M"))
+        later = (datetime.now(ZoneInfo("Asia/Kuala_Lumpur")) + timedelta(days=6)).strftime("%Y-%m-%dT%H:%M")
+        for url in ["https://zoom.us/j/2", "https://meet.google.com/xyz-abcd-efg"]:  # Switch either way when editing.
+            response = self.client.post(f'/lessons/{lesson["id"]}/edit', data=self.form(scheduled_at=later, zoom_url=url))
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(self.lesson(lesson["id"])["zoom_url"], url)
 
     def test_only_mentors_see_the_google_meet_notice(self):
         self.assertIn('id="meet-notice"', self.client.get("/dashboard").get_data(as_text=True))

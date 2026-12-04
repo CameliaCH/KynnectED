@@ -69,7 +69,7 @@
     </section>
     <section class="pairings-list group-pairings" id="groups" aria-labelledby="groups-heading">
       <h2 id="groups-heading">Group pairings <span class="export-count">({{ groups | rejectattr('archived') | list | length }})</span></h2>
-      <p>A group links one mentor with several mentees in one shared room. Everyone in the group sees the same lessons, Google Meet links and recordings, and can use the group chat.</p>
+      <p>A group links one mentor with several mentees in one shared room. Everyone in the group sees the same lessons, meeting links and recordings, and can use the group chat.</p>
       <details class="workspace-panel lesson-add" {% if not groups %}open{% endif %}>
         <summary>Create a group</summary>
         <form class="account-form group-form" action="{{ url_for('learning.create_group') }}" method="post">

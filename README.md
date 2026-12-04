@@ -309,9 +309,9 @@ also open rooms from **Pairings** or **Lessons & recordings**.
   who also have coordinator access. Coordinators have read-only lesson management
   access in other pairings. Coordinators who are the assigned mentor or mentee can send chat
   messages in their active pairings; other rooms remain read-only. Dates use
-  `Asia/Kuala_Lumpur` (UTC+8). Paste an existing Google Meet link
-  (`https://meet.google.com/...`); older lessons keep their Zoom links. The app
-  does not create meetings or start recording automatically.
+  `Asia/Kuala_Lumpur` (UTC+8). Paste an existing Google Meet or Zoom
+  link (`https://meet.google.com/...` or `https://zoom.us/j/...`). The app does
+  not create meetings or start recording automatically.
 - Each lesson in a pairing room has **Private mentor notes** for its assigned
   mentor. Mentors can save, update, or clear up to 5,000 characters before or
   after a lesson, including recorded, reviewed, and cancelled lessons. Dashboard
@@ -319,8 +319,8 @@ also open rooms from **Pairings** or **Lessons & recordings**.
   coordinators who are not the assigned mentor cannot view or edit them.
   Notes remain stored if a pairing is unlinked, but access requires an active
   pairing. The notes table is created automatically for existing databases.
-- Record the session with screen-recording software such as OBS Studio (free
-  Google Meet accounts cannot record), then upload MP4/MOV (H.264) or WebM (VP8/VP9/AV1)
+- Record the session in Zoom, or with screen-recording software such as OBS
+  Studio for Google Meet (free Meet accounts cannot record), then upload MP4/MOV (H.264) or WebM (VP8/VP9/AV1)
   to that lesson. Each use of **Choose Files** adds videos to the selection list;
   duplicate selections are skipped. Remove unwanted selections before uploading.
   The videos upload one at a time, with progress for each file. Past lessons can

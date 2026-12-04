@@ -75,7 +75,7 @@ document.querySelectorAll('.signup-options > span').forEach(choice => {
 // Mentors can dismiss the Google Meet notice; it stays hidden on this device.
 const meetNotice = document.getElementById('meet-notice');
 if (meetNotice) {
-  const key = 'kynnected-meet-notice-dismissed';
+  const key = 'kynnected-meet-notice-dismissed-v2';  // v2: Meet or Zoom wording.
   try {
     if (localStorage.getItem(key) === '1') meetNotice.hidden = true;
   } catch (error) { /* Storage unavailable: keep showing the notice. */ }

@@ -34,7 +34,7 @@
       {% if pair.can_manage %}
         <details class="workspace-panel lesson-add">
           <summary>Add a lesson</summary>
-          <p>Paste the lesson’s Google Meet link. You can also add a past lesson to upload its recording.</p>
+          <p>Paste the lesson’s Google Meet or Zoom link. You can also add a past lesson to upload its recording.</p>
           <form class="account-form lesson-form" action="{{ url_for('learning.create_lesson', mentor_id=pair.mentor.id, mentee_id=pair.mentee.id) }}" method="post">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
             {% with lesson=none, field_prefix='new-lesson' %}{% include "lesson_fields.html" %}{% endwith %}
